@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YB Hasta Otomasyon Sistemi — v16</title>
+<title>HERKÜL — v16</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{--bg:#eef2f7;--card:#fff;--bd:#d0d9e4;--tx:#0f172a;--mut:#64748b;--pri:#0e7490;--pri2:#0b4f63;--in:#f8fafc;--hi:#fee2e2;--hit:#b91c1c;--lo:#dbeafe;--lot:#1d4ed8;--ok:#16a34a;--wa:#d97706;--hov:#f1f5f9}
@@ -123,12 +123,12 @@ svg.ch text{fill:var(--mut);font-size:10px}
 </style>
 </head>
 <body>
-<div id="lock"><div class="pinbox"><div style="font-size:44px">🏥</div><h2>YB Hasta Otomasyon v16</h2><div style="color:#64748b;font-size:13px">Yoğun bakım hasta verileri — yetkili kullanıcı girişi</div>
+<div id="lock"><div class="pinbox"><div style="font-size:44px">🏥</div><h2>HERKÜL v16</h2><div style="color:#64748b;font-size:13px">Yoğun bakım hasta verileri — yetkili kullanıcı girişi</div>
 <input type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="Giriş PIN'i" placeholder="••••"><div class="pinerr"></div><button data-ok>🔓 Giriş</button>
 <div style="color:#94a3b8;font-size:11px;margin-top:12px">5 dakika işlem yapılmazsa ekran koruyucu açılır ve yeniden PIN istenir.</div></div></div>
 <div id="err"></div>
 <div id="top">
- <h1>🏥 YB Hasta Otomasyon<small>v3 · e-Dosya PDF işleme</small></h1>
+ <h1>🏥 HERKÜL<small>v3 · e-Dosya PDF işleme</small></h1>
  <div id="nav">
   <button data-v="hasta" class="on">👤 Hasta Dosyası</button>
   <button data-v="liste">📋 Hasta Listesi</button>
@@ -1118,7 +1118,7 @@ $('#fbak').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return
 async function wipe(){if(!await pinDel('TÜM hastalar ve kayıtlar silinecek (güncelleme notları korunur). Bu işlem geri alınamaz; önce yedek almanız önerilir.'))return;await dbClear('pat');await dbClear('meta');await dbClear('clin');META.clear();CLIN.clear();P=null;CUR=null;LS.set('cur','');navRefresh();renderStat();renderPatient();toast('Tüm veriler silindi')}
 
 // =================== ANONİM DÜĞMESİ ===================
-function setAnon(v){ANON=!!v;LS.set('anon',ANON?'1':'0');const b=$('#anon');b.classList.toggle('on',ANON);b.textContent='🕶 Anonim: '+(ANON?'AÇIK':'KAPALI');document.title=ANON?'YB Otomasyon (anonim)':'YB Hasta Otomasyon Sistemi — v3'}
+function setAnon(v){ANON=!!v;LS.set('anon',ANON?'1':'0');const b=$('#anon');b.classList.toggle('on',ANON);b.textContent='🕶 Anonim: '+(ANON?'AÇIK':'KAPALI');document.title=ANON?'HERKÜL (anonim)':'HERKÜL — v3'}
 $('#anon').onclick=()=>{saveScroll();setAnon(!ANON);navRefresh();view(VIEW);toast(ANON?'Anonim mod açık — adlar ilk 3 harfle, TC gizli':'Anonim mod kapalı')};
 // =================== BAŞLAT (kaldığı yerden devam) ===================
 (async()=>{try{await openDB();(await dbAll('meta')).forEach(m=>META.set(m.prot,m));(await dbAll('clin')).forEach(c=>{CLIN.set(c.prot,c);clinOf(c.prot)});(await dbAll('cfg')).forEach(c=>CFG[c.k]=c.v);window.DBREADY=1}
@@ -1682,7 +1682,7 @@ function stVeri(b){b.innerHTML=`<div class="card"><h3>Analiz veri seti — ${STA
 // görüntüleme alt grupları + EKO/endoskopi analizi, otomatik tanı,
 // tarih tarih öykü/FM analizi, sürüm etiketi, içe aktar düzeltmesi
 // =====================================================================
-const APP_NAME='YB Hasta Otomasyon',APP_VER='v16';
+const APP_NAME='HERKÜL',APP_VER='v16';
 (()=>{const h=$('#top h1');if(h)h.innerHTML=`🏥 ${APP_NAME} <b style="background:rgba(255,255,255,.22);border-radius:6px;padding:1px 7px;margin-left:4px">${APP_VER}</b>`;document.title=`${APP_NAME} ${APP_VER}`;
  // içe aktar sayfası veritabanını beklemeden çizilsin
  try{if(!$('#v_ice').innerHTML.trim())renderIce()}catch(e){}})();
@@ -2109,7 +2109,7 @@ window.startSS=startSS;
 // =====================================================================
 // SÜRÜM 6 — KAN TRANSFÜZYONU sekmesi (liste + matris + öncesi/sonrası)
 // =====================================================================
-(()=>{const h=$('#top h1');if(h)h.innerHTML=h.innerHTML.replace(/>v5</,'>v6<');document.title=document.title.replace('v5','v6');const lk=$('#lock h2');if(lk)lk.textContent='YB Hasta Otomasyon v16'})();
+(()=>{const h=$('#top h1');if(h)h.innerHTML=h.innerHTML.replace(/>v5</,'>v6<');document.title=document.title.replace('v5','v6');const lk=$('#lock h2');if(lk)lk.textContent='HERKÜL v16'})();
 PTABS.splice(PTABS.findIndex(t=>t[0]==='ted')+1,0,['trf','Transfüzyon']);
 const TRP=[ // [kod, ad, regex(fold), renk, takip lab]
  ['ES','Eritrosit süspansiyonu',/eritrosit\s*(süspansiyon|konsantre|sus)\w*|\bes{1,2}\b(?!\s*\/)|\bpra\b|kırmızı kan hücre|packed red/,'#dc2626','hgb'],
@@ -4402,10 +4402,10 @@ function nsUi(){let b=$('#bns');if(!b){const col=$('#bsavecol');if(!col)return s
 // =====================================================================
 // SÜRÜM 16 (ek) — Ortak klasör düzeni (Ön İşleyici ile) + 🛡 Bekçi (takılmama stratejisi)
 // =====================================================================
-// ===== YB ORTAK KLASÖR DÜZENİ (YB Hasta Otomasyon ile birebir aynı) =====
+// ===== YB ORTAK KLASÖR DÜZENİ (HERKÜL ile birebir aynı) =====
 // Havuz klasörü        : kaynak PDF / TXT (yalnız okunur)
 // Arşiv kayıt klasörü  : YB_Otomasyon_Kayit/
-//    pat/ meta/ clin/ cfg/ files/ manifest.json  → YB Hasta Otomasyon veritabanı (ana kod yazar)
+//    pat/ meta/ clin/ cfg/ files/ manifest.json  → HERKÜL veritabanı (ana kod yazar)
 //    _hazir/*.ybj, _hazir/_index.json             → ön işleyicinin hazır verisi (ön işleyici yazar, ana kod okur)
 //    _hazir/_durum.json                           → ön işleyicinin çalışma durumu (ana kod gösterir)
 //    _ortak.json                                  → hangi havuzun bu arşive bağlı olduğu
@@ -4661,7 +4661,7 @@ GAS_STUDIES.forEach(s=>{if(!STUDIES.find(x=>x.id===s.id))STUDIES.push(s)});
 // • Görev çubuğunda sekme başlığı ilerlemeyi gösterir
 const _T0=document.title;setInterval(()=>{try{const busy=BUSY||(window.POOL&&POOL.scanning)||(typeof JOBRUN!=='undefined'&&JOBRUN)||(typeof ANUPD!=='undefined'&&ANUPD);
  if(!busy){if(document.title!==_T0)document.title=_T0;return}const p=$('#pst');const m=p&&p.textContent.match(/^(\d+)\/(\d+)/);const pr=window.POOL&&POOL.prog;
- document.title=`⏳ ${m?m[1]+'/'+m[2]:pr&&pr.n?pr.i+'/'+pr.n:'çalışıyor'} — YB Hasta Otomasyon`}catch(e){}},5000);
+ document.title=`⏳ ${m?m[1]+'/'+m[2]:pr&&pr.n?pr.i+'/'+pr.n:'çalışıyor'} — HERKÜL`}catch(e){}},5000);
 </script>
 <script>
 // =====================================================================
@@ -5417,7 +5417,7 @@ function otfRow(O,s,a,p,C,A,i,MR){const V=new Array(O.D.length).fill('');const s
  let vi=null;try{vi=vitalInfo(p)}catch(e){}const dd=vi&&vi.dead&&vi.d?toIso(vi.d):'';if(dd)set('M21_OLUM_T',fD(dd));
  set('M21_MORT__YB',b01(a.ex));const dg=dd?dayDiff(ys,dd):null;[['HASTANE',null],['28GUN',28],['30GUN',30],['90GUN',90],['1YIL',365]].forEach(([k,n])=>set('M21_MORT__'+k,b01(a.ex||(dg!=null&&(n==null?(!ye||dd<=addD(ye,30)):dg<=n)))));
  // M22
- set('M22_GIREN','YB Hasta Otomasyon v16 (otomatik ön doldurma)');set('M22_GIRIS_T',new Date().toLocaleString('tr-TR').slice(0,16));
+ set('M22_GIREN','HERKÜL v16 (otomatik ön doldurma)');set('M22_GIRIS_T',new Date().toLocaleString('tr-TR').slice(0,16));
  const FN=(p.files||[]).map(x=>klo((x.type||'')+' '+(x.name||''))).join(' ');set('M22_KAYNAKLAR__HBYS',1);set('M22_KAYNAKLAR__EPIKRIZ',b01(/epikriz/.test(FN)));set('M22_KAYNAKLAR__SEYIRNOTLARI',b01(/seyir|gözlem|e-?dosya|belge/.test(FN)));
  set('M22_KAYNAKLAR__LABORATUVARSIS',b01((p.labs||[]).length>0));set('M22_KAYNAKLAR__EKGARSIVI',b01((C.ekg||[]).length>0));
  const rq=O.D.map((d,j)=>MR.req.has(d.mod)&&!/^M22_/.test(d.code)?j:-1).filter(j=>j>=0);set('M22_EKSIK',rq.length?100*rq.filter(j=>V[j]==='').length/rq.length:'');
@@ -5429,7 +5429,7 @@ async function etWide(s){const O=await otfLoad();const MR0=otfMods(s);toast('⏳
  const csH=head.slice(12),csIdx=12;const out=[];let i=0;
  for(const a of E){i++;const p=await dbGet('pat',a.prot);if(!p)continue;try{derive(p)}catch(e){}const C=clinOf(a.prot);const A=C.adm.find(x=>toIso(x.yatis)===a.ys)||C.adm[C.adm.length-1]||{};
   const V=otfRow(O,s,a,p,C,A,i,MR);const cs=rows[out.length]?rows[out.length]:[];out.push([...V,cs[0]||'',...cs.slice(csIdx)]);if(i%5===0){await sleep(0);document.title=`⏳ Geniş Excel ${i}/${E.length}`}}
- document.title='YB Hasta Otomasyon';
+ document.title='HERKÜL';
  const R1=[...O.D.map(d=>d.mod),'ÇS',...csH.map(()=>'ÇS')],R2=[...O.D.map(d=>d.code),'CS_OLGUKOD',...csH.map((h,j)=>'CS_'+String(j+1).padStart(3,'0'))],R3=[...O.D.map(d=>d.desc),'Çalışma olgu kodu (kod listesiyle eşleşir)',...csH];
  const mark=d=>MR0.req.has(d.mod)?'● gerekli':MR0.opt.has(d.mod)?'○ bazı alanlarda':'';
  const fill=j=>out.length?Math.round(100*out.filter(x=>x[j]!==''&&x[j]!=null).length/out.length):0;
@@ -5464,7 +5464,7 @@ const rxTxt=re=>{try{return re.source.replace(/\\b|\\s\*|\\s\+|\\s|\(\?:|\(\?<?[
 const stxOf=k=>{const x=(typeof STX!=='undefined'?STX:[]).find(r=>r[0]===k);return x?rxTxt(x[1]):''};
 const hr=(c='─')=>c.repeat(78);
 function txtHead(s,baslik,n){return[hr('═'),`  ${baslik}`,hr('═'),`Çalışma   : #${STUDIES.indexOf(s)+1} ${s.t}`,s.en?`İngilizce : ${s.en}`:'',`Kaynak    : ${s.src||'—'}`,`Popülasyon: ${s.pop.split('|').map(lbl).join(' / ')}${s.x?' + '+s.x.split('&').map(lbl).join(' + '):''}${s.not?' · dışlama: '+s.not.split('|').map(lbl).join(', '):''}`,
- `Dönem     : ${s.per?fD(s.per[0])+' – '+fD(s.per[1]):'kısıt yok'}`,`Oluşturma : ${new Date().toLocaleString('tr-TR')} · YB Hasta Otomasyon v16`,n!=null?`Sütun     : ${n}`:'','',
+ `Dönem     : ${s.per?fD(s.per[0])+' – '+fD(s.per[1]):'kısıt yok'}`,`Oluşturma : ${new Date().toLocaleString('tr-TR')} · HERKÜL v16`,n!=null?`Sütun     : ${n}`:'','',
  'KVKK: Excel dosyası ad-soyad, T.C. kimlik no ve protokol numarası içermez. Olgu kodu ↔ protokol eşleşmesi PIN korumalı “Kod listesi” dosyasındadır.',''].filter(x=>x!=='').join('\n')+'\n'}
 // ---- standart "Çalışma verisi" Excel'i ----
 async function txtVeri(s){const fl=etFlags(s),labs=etLabs(s);const B=[
@@ -5639,7 +5639,7 @@ async function missTxt(s){if(!await pinAsk({title:'🔐 Eksik veri raporu',msg:'
  let t=`${hr('═')}\n  EKSİK VERİ RAPORU — #${STUDIES.indexOf(s)+1} ${s.t}\n${hr('═')}\nKaynak    : ${s.src||'—'}\nSorumlu   : ${o.ad||'—'}${o.t?' ('+fD(o.t)+')':''}\nOluşturma : ${new Date().toLocaleString('tr-TR')}\nGerekli veri: ${s.need?s.need.split(',').map(labLbl).join(', '):'—'}${s.ekoNeed?' · eko: EF yazılı olmalı':''}\n\nGİZLİ — hasta no ve protokol numarası içerir (KVKK). Paylaşmayın; iş bitince silin.\n\n`;
  t+=`ÖZET\n${hr()}\nA) Çalışmaya dahil, ancak bazı değişkenleri eksik : ${A.length} hasta\nB) Gerekli veri eksik olduğu için DIŞLANAN         : ${B.length} hasta\n   (bu hastaların eksik verisi tamamlanırsa çalışmaya girer)\n\n`;
  const row=(x,i)=>`${String(i+1).padStart(3)}. Hasta no: ${x.prot.padEnd(12)} Protokol no: ${(x.pn.join(', ')||'—').padEnd(22)} YBÜ yatış: ${fD(x.ys)}\n${x.miss.length?`     ✗ gerekli veri eksik : ${x.miss.join(', ')}\n`:''}${x.m2.length?`     • eksik değişkenler  : ${x.m2.join(', ')}\n`:''}`;
- t+=`A) DAHİL — EKSİK DEĞİŞKENİ OLANLAR\n${hr()}\n${A.map(row).join('')||'   yok\n'}\nB) GEREKLİ VERİ EKSİKLİĞİ NEDENİYLE DIŞLANANLAR\n${hr()}\n${B.map(row).join('')||'   yok\n'}\n${hr()}\nNot: Hasta no = YB Hasta Otomasyon kayıt numarası; protokol no = PDF/e-Dosya metinlerinde “Protokol No” olarak geçen numara(lar) (yatış ±10 gün). Eksik veriyi HBYS / e-Nabız / arşivden tamamlayıp PDF’i havuza ekleyin; kod bir sonraki taramada günceller.\n`;
+ t+=`A) DAHİL — EKSİK DEĞİŞKENİ OLANLAR\n${hr()}\n${A.map(row).join('')||'   yok\n'}\nB) GEREKLİ VERİ EKSİKLİĞİ NEDENİYLE DIŞLANANLAR\n${hr()}\n${B.map(row).join('')||'   yok\n'}\n${hr()}\nNot: Hasta no = HERKÜL kayıt numarası; protokol no = PDF/e-Dosya metinlerinde “Protokol No” olarak geçen numara(lar) (yatış ±10 gün). Eksik veriyi HBYS / e-Nabız / arşivden tamamlayıp PDF’i havuza ekleyin; kod bir sonraki taramada günceller.\n`;
  dl(new Blob(['﻿'+t.replace(/\n/g,'\r\n')],{type:'text/plain;charset=utf-8'}),`${s.id}_EKSIK_VERI_RAPORU_gizli_${today()}.txt`);toast(`📄 Eksik veri raporu: ${A.length} dahil + ${B.length} dışlanan hasta`)}
 // tüm hastalar için genel eksik veri raporu
 async function missAllTxt(){if(!await pinAsk({title:'🔐 Genel eksik veri raporu',msg:'Rapor hasta no ve protokol numarası içerir. Açılış PIN\'ini girin.',pin:PIN_OPEN,max:3,okLabel:'İndir'}))return;toast('⏳ Genel eksik veri raporu hazırlanıyor…');
@@ -5647,7 +5647,7 @@ async function missAllTxt(){if(!await pinAsk({title:'🔐 Genel eksik veri rapor
   if(!C.cins)m.push('cinsiyet');if(!p.dob&&!A.yas)m.push('yaş / doğum tarihi');if(A&&!A.apache)m.push('APACHE II');if(A&&!A.sofa)m.push('SOFA');if(!(C.ekg||[]).length)m.push('EKG');
   const T=klo((p.entries||[]).map(e=>e.text||'').join(' ').slice(0,400000));if(/ekokardiyograf|\beko\b/.test(T)&&!EKO_EF.test(T))m.push('eko (EF yazılı değil)');
   if(m.length)rows.push({prot,pn:protNos(p,A.yatis?toIso(A.yatis):''),ys:A.yatis?toIso(A.yatis):'',m:[...new Set(m)]});if(i%20===0){await sleep(0);document.title=`⏳ Eksik veri ${i}/${META.size}`}}
- document.title='YB Hasta Otomasyon';const hr='─'.repeat(78);
+ document.title='HERKÜL';const hr='─'.repeat(78);
  let t=`${'═'.repeat(78)}\n  GENEL EKSİK VERİ RAPORU — tüm hastalar\n${'═'.repeat(78)}\nOluşturma: ${new Date().toLocaleString('tr-TR')} · ${META.size} hasta tarandı · ${rows.length} hastada eksik veri\nGİZLİ — hasta no ve protokol numarası içerir (KVKK).\n\n`;
  const cnt={};rows.forEach(r=>r.m.forEach(x=>cnt[x]=(cnt[x]||0)+1));t+=`EKSİK VERİ TÜRLERİ\n${hr}\n${Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`  ${k.padEnd(34)} ${v} hasta`).join('\n')}\n\nHASTALAR\n${hr}\n`;
  rows.sort((a,b)=>b.m.length-a.m.length).forEach((r,j)=>{t+=`${String(j+1).padStart(4)}. Hasta no: ${r.prot.padEnd(12)} Protokol no: ${(r.pn.join(', ')||'—').padEnd(22)} son YBÜ yatış: ${r.ys?fD(r.ys):'—'}\n      eksik: ${r.m.join(', ')}\n`});
@@ -5951,7 +5951,7 @@ async function impAll(){toast('⏳ Tüm çalışmalar için eksik veri özeti ha
  for(const s of STUDIES){j++;if(j%5===0){document.title=`⏳ Eksik veri özeti ${j}/${STUDIES.length}`;await sleep(0)}const r=stEval(s);if(!r.n){rows.push([j,s.t,s.g,0,'','','','','','','','','','',impMode(s.id),(stOwn(s.id)||{}).ad||'','',impFlex(s.id)?'±'+impFlex(s.id)+' sa':'','']);continue}
   const C=await impRun(s,'C',false,0),B=await impRun(s,'B',false,0),A=await impRun(s,'A',false,0);const t=C.st.tot;
   const md=impMode(s.id),SM=md==='C'?C:md==='B'?B:A,fx=impFlex(s.id);const FX=fx?await impRun(s,md,false,fx):null;rows.push([j,s.t,s.g,C.rows.length,t,C.st.miss,+ipct(C.st.miss,t).replace(',','.'),B.st.miss,+ipct(B.st.miss,t).replace(',','.'),A.st.miss,+ipct(A.st.miss,t).replace(',','.'),C.st.complete,B.st.complete,A.st.complete,md,(stOwn(s.id)||{}).ad||'',(t-SM.st.miss)/t<0.6?'EVET':'hayır',fx?'±'+fx+' sa':'',FX?+ipct(FX.st.miss,t).replace(',','.'):''])}
- document.title='YB Hasta Otomasyon';dl(xlsx([{name:'Eksik veri özeti',rows},{name:'Açıklama',rows:[['Her çalışmanın uygun hastalarında, çalışma lablarının T0 (yatış −2…+3 sa) ve T24 (18–30 sa) değerleri için eksik hücre sayıları.'],['C = ham veri (yalnız pencere içi doğrudan ölçüm) · B = + interpolasyon · A = + çapraz panel / türetme / geniş pencere / taşıma.'],['Tam veri = çalışmanın gerekli labları (yoksa tüm labları) her iki zaman noktasında dolu olan hasta sayısı.']]}]),`TUM_CALISMALAR_eksik_veri_ozeti_${today()}.xlsx`)}
+ document.title='HERKÜL';dl(xlsx([{name:'Eksik veri özeti',rows},{name:'Açıklama',rows:[['Her çalışmanın uygun hastalarında, çalışma lablarının T0 (yatış −2…+3 sa) ve T24 (18–30 sa) değerleri için eksik hücre sayıları.'],['C = ham veri (yalnız pencere içi doğrudan ölçüm) · B = + interpolasyon · A = + çapraz panel / türetme / geniş pencere / taşıma.'],['Tam veri = çalışmanın gerekli labları (yoksa tüm labları) her iki zaman noktasında dolu olan hasta sayısı.']]}]),`TUM_CALISMALAR_eksik_veri_ozeti_${today()}.xlsx`)}
 {const _rc=renderCal;renderCal=async function(){await _rc();const h=$('#stxl');if(h&&!$('#stimpall')){const x=document.createElement('button');x.className='btn s';x.id='stimpall';x.style.cssText='background:#0f766e;border-color:#0f766e;margin-left:6px';x.textContent='🧩 Eksik hücre özeti (tüm çalışmalar)';x.onclick=()=>impAll().catch(e=>toast('Özet hazırlanamadı: '+e.message));h.before(x)}}}
 </script>
 <script>
@@ -6125,15 +6125,15 @@ async function mergeCfgIn(x){if(!x||!x.k)return;if(typeof SVX!=='undefined'&&SVX
  if(cur==null)return setCfg(x.k,x.v);if(Array.isArray(cur)&&Array.isArray(x.v)){const s=new Set(cur.map(v=>JSON.stringify(v)));const add=x.v.filter(v=>!s.has(JSON.stringify(v)));if(add.length)return setCfg(x.k,cur.concat(add));return}
  if(cur&&typeof cur==='object'&&x.v&&typeof x.v==='object'&&!Array.isArray(cur)){const m={...x.v,...cur};if(Object.keys(m).length>Object.keys(cur).length)return setCfg(x.k,m)}}
 async function restoreFiles(fl){fl=[...fl];if(!fl.length)return;const H=[];for(const f of fl)H.push({f,h:await ybHead(f)});
- const bad=H.filter(x=>x.h.app!=='YBOTO');if(bad.length&&bad.length===H.length)return alert(bad.map(x=>`${x.f.name}: ${x.h.app==='YBVB'?'bu bir “Veri Bankası aktarım” dosyası, otomasyon yedeği değil':'YB Hasta Otomasyon yedeği değil'}`).join('\n'));
+ const bad=H.filter(x=>x.h.app!=='YBOTO');if(bad.length&&bad.length===H.length)return alert(bad.map(x=>`${x.f.name}: ${x.h.app==='YBVB'?'bu bir “Veri Bankası aktarım” dosyası, otomasyon yedeği değil':'HERKÜL yedeği değil'}`).join('\n'));
  const ok=H.filter(x=>x.h.app==='YBOTO');const MB=ok.reduce((a,x)=>a+x.f.size,0)/1048576;
  if(!await askYN(`${ok.length} yedek dosyası (${MB.toFixed(0)} MB) akıllı birleştirme ile yüklenecek:\n${ok.map(x=>'• '+x.f.name).join('\n')}\n\nAynı hastanın farklı dosyalardaki eksik verileri tamamlanır; mevcut veriler silinmez, yalnız boş alanlar doldurulur ve yeni kayıtlar eklenir. Devam?`))return;
  const stat={yeni:0,birlesen:0,ayni:0,klinik:0,dosya:0,hata:0};BUSY=true;
  try{for(const [j,{f}] of ok.entries()){toast(`⏳ ${j+1}/${ok.length}: ${f.name} okunuyor…`);
    await ybStream(f,async(sec,o)=>{try{if(sec==='pat')await mergePatIn(o,stat);else if(sec==='clin')await mergeClinIn(o,stat);else if(sec==='cfg')await mergeCfgIn(o);else if(sec==='files'&&o&&o.id){const ex=await dbGet('files',o.id).catch(()=>null);if(!ex){const blob=await (await fetch(o.data)).blob();await putFile({id:o.id,prot:o.prot,name:o.name,type:o.type,blob});stat.dosya++}}}catch(e){stat.hata++;console.warn('birleştirme',e)}},null,(d,t)=>{document.title=`⏳ Yedek ${j+1}/${ok.length} · %${Math.round(100*d/t)}`})}
-  try{await autoMerge(false)}catch(e){}navRefresh();renderStat();document.title='YB Hasta Otomasyon';
+  try{await autoMerge(false)}catch(e){}navRefresh();renderStat();document.title='HERKÜL';
   const msg=`Yedek(ler) birleştirildi — yeni hasta: ${stat.yeni} · verisi tamamlanan: ${stat.birlesen} · değişmeyen: ${stat.ayni} · klinik kaydı güncellenen: ${stat.klinik} · dosya: ${stat.dosya}${stat.hata?` · okunamayan kayıt: ${stat.hata}`:''}`;toast(msg);wdLog(msg);if(SV.dir)svFlush(false)}
- catch(e){console.error(e);alert('Yedek okunamadı: '+e.message)}finally{BUSY=false;document.title='YB Hasta Otomasyon'}}
+ catch(e){console.error(e);alert('Yedek okunamadı: '+e.message)}finally{BUSY=false;document.title='HERKÜL'}}
 {const i=$('#fbak');if(i){i.multiple=true;i.onchange=e=>{const fl=[...e.target.files];e.target.value='';restoreFiles(fl)}}}
 // eski sürüm yedeklerini otomatik yükleme de akış okuyucu kullansın
 if(typeof oldBackups==='function'){window.__restoreFiles=restoreFiles}
@@ -6267,7 +6267,7 @@ async function dailyRederive(force){if(RDX.run||typeof LOCKED!=='undefined'&&LOC
    const Z=ozSum(p);const oz=Z.D.map(x=>x.ad);if(JSON.stringify(oz)!==JSON.stringify(C.oz||[])){C.oz=oz;ch++}const al=Z.A.map(a=>a.ad+': '+a.v);if(JSON.stringify(al)!==JSON.stringify(C.aliskan||[])){C.aliskan=al;ch++}
    if(ch){await dbPut('clin',C);n++}if(i%5===0){await sleep(30);document.title=`🔄 Günlük çözümleme ${i}/${META.size}`}}
   RDX.last=Date.now();localStorage.setItem('ybo_rdxLast',String(RDX.last));RDX.n=n;wdLog(`günlük yeniden çözümleme: ${META.size} hasta tarandı, ${n} hastada demografi / özgeçmiş güncellendi`)}
- catch(e){console.warn('günlük çözümleme',e)}finally{RDX.run=false;document.title='YB Hasta Otomasyon'}}
+ catch(e){console.warn('günlük çözümleme',e)}finally{RDX.run=false;document.title='HERKÜL'}}
 setInterval(()=>dailyRederive(false),30*60e3);(async()=>{for(let i=0;i<240&&(typeof LOCKED==='undefined'||LOCKED);i++)await sleep(500);await sleep(90e3);dailyRederive(false)})();
 // ---------- 7) eşleşmeyen EKG raporu (TXT) ----------
 async function orphTxt(){const L=await orphList();const t=['EŞLEŞMEYEN EKG RAPORU — '+new Date().toLocaleString('tr-TR'),'GİZLİ — hasta adları içerir (KVKK).','─'.repeat(70),...L.map((o,i)=>`${String(i+1).padStart(3)}. ${o.nameT||ekgNameOf(o.txt)||'(isim okunamadı)'} · tarih: ${o.date?fD(o.date):'—'}${o.time?' '+o.time:''} · ID/Sub-ID: ${o.hint||o.sub||'—'} · dosya: ${o.name}`),'','Not: Bu EKG’ler EKG olarak tanındı ancak sistemdeki bir hastayla eşleştirilemedi. Hasta PDF’i sisteme gelince otomatik atanır; isterseniz Veri İşlemleri › İçe Aktar › Eşleşmeyen EKG’ler bölümünden protokol yazıp elle atayın.'].join('\r\n');
@@ -6612,7 +6612,7 @@ async function arcMergeUi(){if(!SV.dir)return alert('Önce birinci (ana) arşiv 
   <div class="pinbtn"><button class="btn g" data-add>➕ ${L.length?'Bir arşiv daha ekle':'İkinci arşivin yerini seç'}</button><button class="btn" data-go ${L.length?'':'disabled'}>⇢ Hepsini birinciye taşı</button><button class="btn g" data-c>Kapat</button></div><div id="arcst" class="sm" style="margin-top:6px"></div></div>`;
   d.querySelector('[data-c]').onclick=()=>d.remove();
   d.querySelectorAll('[data-rc]').forEach(b=>b.onclick=async()=>{const r=rec[+b.dataset.rc];if(L.some(x=>x.isSameEntry&&false))return;if(await r.requestPermission({mode:'readwrite'})==='granted'){L.push(r);rec.splice(+b.dataset.rc,1);draw()}});
-  d.querySelector('[data-add]').onclick=async()=>{try{const h=await showDirectoryPicker({id:'ybarcx',mode:'readwrite'});const r=await arcResolve(h);if(!r)return alert('Seçilen klasörde YB Hasta Otomasyon arşivi (YB_Otomasyon_Kayit ya da pat/clin klasörleri) bulunamadı.');if(await r.isSameEntry(SV.dir))return alert('Bu, zaten birinci arşiv.');for(const x of L)if(await x.isSameEntry(r))return;L.push(r);draw()}catch(e){if(e.name!=='AbortError')alert(e.message)}};
+  d.querySelector('[data-add]').onclick=async()=>{try{const h=await showDirectoryPicker({id:'ybarcx',mode:'readwrite'});const r=await arcResolve(h);if(!r)return alert('Seçilen klasörde HERKÜL arşivi (YB_Otomasyon_Kayit ya da pat/clin klasörleri) bulunamadı.');if(await r.isSameEntry(SV.dir))return alert('Bu, zaten birinci arşiv.');for(const x of L)if(await x.isSameEntry(r))return;L.push(r);draw()}catch(e){if(e.name!=='AbortError')alert(e.message)}};
   d.querySelector('[data-go]').onclick=async()=>{const st=d.querySelector('#arcst');const bt=d.querySelectorAll('button');bt.forEach(b=>b.disabled=true);const T={yeni:0,birlesen:0,klinik:0,dosya:0,hazir:0};
    for(const [j,x] of L.entries()){st.textContent=`⏳ ${j+1}/${L.length}: ${x.name} taşınıyor…`;const s=await arcMergeOne(x,(i)=>{st.textContent=`⏳ ${j+1}/${L.length}: ${x.name} — ${i} kayıt`});for(const k in T)T[k]+=s[k]||0}
    try{await svMarkAll()}catch(e){}st.textContent='💾 Birinci arşive yazılıyor…';try{await svFlush(true)}catch(e){}
@@ -6666,9 +6666,9 @@ async function jsonIngest(files,opt={}){const L=[...files].filter(f=>/\.json$/i.
    if(!opt.quiet)toast(`⏳ JSON ${i+1}/${L.length}: ${f.name} birleştiriliyor…`);while(BUSY&&!opt.inBusy)await sleep(500);
    await mergeBackupFile(f,stat,`JSON ${i+1}/${L.length}`);S[key]={s,app:'YBOTO',at:Date.now()};n++;await jsSave()}
   if(n){try{await autoMerge(false)}catch(e){}try{navRefresh();renderStat()}catch(e){}const msg=`📦 ${n} JSON verisi birleştirildi — yeni hasta: ${stat.yeni} · verisi tamamlanan: ${stat.birlesen} · klinik kaydı güncellenen: ${stat.klinik} · belge: ${stat.dosya}${stat.hata?` · okunamayan kayıt: ${stat.hata}`:''}`;toast(msg);try{wdLog(msg)}catch(e){}if(SV.dir)svFlush(false)}
-  if(yabanci.length&&!opt.quiet)toast(`${yabanci.length} JSON dosyası YB Hasta Otomasyon verisi değil, atlandı: ${yabanci.slice(0,3).join(', ')}${yabanci.length>3?'…':''}`);
+  if(yabanci.length&&!opt.quiet)toast(`${yabanci.length} JSON dosyası HERKÜL verisi değil, atlandı: ${yabanci.slice(0,3).join(', ')}${yabanci.length>3?'…':''}`);
   if(sk&&!opt.quiet&&!n)toast(`${sk} JSON dosyası daha önce işlenmişti (değişmemiş) — atlandı`);await jsSave()}
- finally{JS.busy=false;document.title='YB Hasta Otomasyon'}return n}
+ finally{JS.busy=false;document.title='HERKÜL'}return n}
 // İçe Aktar: dosya / klasör / sürükle-bırak listelerinde JSON'u ayır
 {const _imf=window.importFiles;window.importFiles=async function(list,opt={}){const A=[...(list||[])];const J=A.filter(f=>f&&/\.json$/i.test(f.name)&&!/(^|\/)_index\.json$|_siparis\.json$|_durum\.json$|_ortak\.json$|manifest\.json$|localstorage\.json$/i.test(f.webkitRelativePath||f.name));
  if(!J.length)return _imf(list,opt);const R=A.filter(f=>!J.includes(f));if(!opt.pool)await jsonIngest(J,{force:!!opt.force,quiet:!!opt.quiet});return R.length?_imf(R,opt):undefined}}
@@ -6684,7 +6684,7 @@ async function poolJson(){if(!POOL.h||!await ortPerm(POOL.h,'read',false))return
 {const _gh=gHTML;gHTML=async function(){let h=await _gh();try{const J=await jsSig();const n=POOL.nJson||0,d=Object.values(J).filter(o=>o.app==='YBOTO').length,y=Object.values(J).filter(o=>o.skip).length;if(n||d)h=h.replace('<div style="margin-top:10px"><b>Dosya ilerlemesi</b>',`<div class="sm" style="margin-top:8px">📦 <b>JSON verileri:</b> havuzda ${gN(n)} JSON · birleştirilmiş ${gN(d)}${y?` · YB verisi olmayan ${gN(y)}`:''}</div><div style="margin-top:10px"><b>Dosya ilerlemesi</b>`)}catch(e){}return h}}
 </script>
 <script>
-const DGAPP='YB Hasta Otomasyon',DGKEY='dg_ana';
+const DGAPP='HERKÜL',DGKEY='dg_ana';
 // =====================================================================
 // 🧰 İŞLEM VE HATA KUTUSU — sayfanın altında: her işlem, uyarı ve hata kaydedilir; "🩺 Tanılama" klasör izinlerini,
 //   okuma / yazma denemesini, tarayıcı ve bellek durumunu sınar, çözüm önerisi yazar; rapor kopyalanır / indirilir
@@ -7146,7 +7146,7 @@ function miniAct(a){if(a==='scan'){try{poolScan(true)}catch(e){}}else if(a==='sa
 function miniDraw(){const w=MINI.w;if(!w||w.closed){clearInterval(MINI.t);MINI.w=null;return}const el=w.document.getElementById('m');if(!el)return;const now=Date.now(),P=POOL.prog,M=HZ.mill;const ev=(typeof GST!=='undefined'?GST.ev:[]).filter(e=>now-e.t<=60e3).reduce((a,e)=>a+e.n,0);
  if(!MINI.agg||now-MINI.aggT>5000){try{MINI.agg=bdAgg()}catch(e){MINI.agg={}}MINI.aggT=now;MINI.pk=[...META.keys()].filter(pkOk).length}const A=MINI.agg;
  const sc=POOL.scanning&&P&&P.n,pc=sc?Math.round(100*P.i/P.n):0;const bar=(p,c)=>`<div style="height:6px;background:#334155;border-radius:4px;overflow:hidden;margin:3px 0 5px"><i style="display:block;height:100%;width:${p}%;background:${c}"></i></div>`;const bt='border:0;border-radius:6px;padding:4px 9px;font:inherit;font-weight:700;cursor:pointer;color:#fff;';
- el.innerHTML=`<div style="display:flex;gap:6px;align-items:center"><b style="font-size:13px">⚕ YB Hasta Otomasyon</b><span style="flex:1"></span><span style="opacity:.65">${new Date().toLocaleTimeString('tr-TR')}</span></div>
+ el.innerHTML=`<div style="display:flex;gap:6px;align-items:center"><b style="font-size:13px">⚕ HERKÜL</b><span style="flex:1"></span><span style="opacity:.65">${new Date().toLocaleTimeString('tr-TR')}</span></div>
  <div style="margin-top:4px">${POOL.scanning?`📁 Havuz taranıyor${sc?` <b>${gN(P.i)}</b> / ${gN(P.n)} (%${pc})`:'…'}`:POOL.need?'📁 🔒 Havuz erişim izni bekliyor':POOL.h?'📁 Havuz: beklemede':'📁 Havuz seçilmedi'} · <b>${ev}</b> dosya/dk${BUSY?' · ⏳ içe aktarılıyor':''}</div>${bar(sc?pc:POOL.h&&!POOL.need?100:0,'#22c55e')}
  <div>🗄 <b>${gN(META.size)}</b> hasta · özet <b>${gN(MINI.pk||0)}</b>${M.run?` · ⚙ ${M.ph==='özet'?`özet ${M.i}/${M.n}`:`protokol ${M.si}/${M.sn}`}`:''}</div>${bar(META.size?Math.round(100*(MINI.pk||0)/META.size):0,'#38bdf8')}
  <div>🎓 Protokol: uygun hastalı <b>${A.any??'…'}</b> · hedef ✓ <b>${A.ok??'…'}</b> · hazır <b>${A.ready??'…'}</b></div>
