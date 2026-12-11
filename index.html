@@ -8132,5 +8132,34 @@ function skWord(L){const te=new TextEncoder();const P=(t,o)=>{o=o||{};return `<w
    v.querySelectorAll('.stb[data-st]').forEach(b=>{if(b.dataset.skd)return;b.dataset.skd=1;const s=STUDIES.find(x=>x.id===b.dataset.st);if(!s)return;const A=skAcc(s);b.title+=`\nalım: ${A.rate>0?skRate(A.rate)+' hasta/ay':'—'} · hedefe kalan: ${A.n>=A.tg?'ulaşıldı':skAy(A.etaE)}${A.tarih?' (≈ '+fD(A.tarih)+')':''} · ${A.sinif}`})}}catch(e){console.warn('alım tablosu',e)}return r};window.renderCal=renderCal}
 
 </script>
+<script>
+// =====================================================================
+// r72 — 🧰 İşlem ve hata kutusu: altta TEK SATIR, varsayılan kapalı; yalnız tıklanınca büyür.
+//   Hata gelince kendiliğinden AÇILMAZ (ekranı kaplamaz); satırda kırmızı "yeni hata" işareti çıkar.
+//   Esc ile kapanır. Dar ekranda (telefon) başlık kısalır, satır asla ikiye bölünmez.
+// =====================================================================
+DG.autoOpen=false;DG.open=false;DG.seenErr=0;DG.user=false;
+{const st=document.createElement('style');st.id='dg72css';st.textContent=`
+#dgbox #dghd{flex-wrap:nowrap!important;white-space:nowrap;overflow:hidden;height:24px;box-sizing:border-box;padding:0 10px!important;gap:8px!important;font-size:11.5px;line-height:24px;user-select:none}
+#dgbox #dghd>*{flex:0 0 auto}
+#dgbox #dghd>span[style*="flex:1"]{min-width:0}
+#dgbox #dg72new{color:#fff;background:#b42318;border-radius:9px;padding:0 8px;line-height:17px;font-weight:600}
+#dgbox.dg72kapali{box-shadow:none!important}
+@media(max-width:620px){#dgbox #dghd>b{font-size:0}#dgbox #dghd>b::before{content:'🧰 Kutu';font-size:11.5px}#dgbox #dghd{gap:6px!important;padding:0 6px!important}}
+@media print{#dgbox{display:none!important}}`;(document.head||document.documentElement).appendChild(st)}
+{const _u=dgUi;dgUi=function(){
+  // kutuyu yalnız kullanıcının tıklaması (ya da kendi başlattığı Tanılama) açabilir
+  if(DG.open&&!DG.user)DG.open=false;
+  _u();const b=document.getElementById('dgbox');if(!b)return;const hd=b.querySelector('#dghd');if(!hd)return;
+  b.classList.toggle('dg72kapali',!DG.open);
+  hd.title=DG.open?'Kutuyu küçültmek için tıklayın (ya da Esc)':'İşlem / uyarı / hata kayıtlarını görmek için tıklayın';
+  if(DG.open)DG.seenErr=DG.err;
+  else if(DG.err>(DG.seenErr||0)){const s=document.createElement('span');s.id='dg72new';s.textContent='● '+(DG.err-(DG.seenErr||0))+' yeni hata — tıklayın';hd.insertBefore(s,hd.lastElementChild)}
+  document.body.style.paddingBottom=(hd.offsetHeight||24)+4+'px'}}
+{const _t=dgToggle;dgToggle=function(v){const o=v==null?!DG.open:!!v;DG.user=o;return _t(o)}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&DG.open)dgToggle(false)});
+try{dgUi()}catch(e){}
+
+</script>
 </body>
 </html>
