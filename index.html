@@ -7997,5 +7997,140 @@ function brBanner(v,s){if($('#stbr'))return;const d=document.createElement('div'
    brCard(v)}}catch(e){console.warn('branş ızgara',e)}return r};window.renderCal=renderCal}
 
 </script>
+<script>
+// =====================================================================
+// SÜRÜM 16 · r71 — SIKI DAHİL ETME / DIŞLAMA ÖLÇÜTLERİ + HASTA ALIM SÜRESİ DENETİMİ (tüm çalışmalar)
+//  (1) Her çalışmada, çalışmaya özel ölçütlere ek olarak şu ölçütler hasta seçimine KOD İLE uygulanır:
+//      yaşı doğrulanmış ≥18 yaş · YBÜ kalışı ≥24 saat (konusu erken ölüm / acil / yaşam sonu / beyin ölümü olanlar hariç) ·
+//      YBÜ çıkış tarihi ve durumu kayıtlı (sonlanımı belirlenebilen) · gebelik/lohusalık dışlanır (obstetrik çalışmalar hariç) ·
+//      hasta başına yalnız ölçütleri karşılayan ilk yatış (indeks) · elle dışlananlar
+//  (2) Protokol kartı, Word protokolü, etik kurul evrakı ve uygunluk hunisi aynı ölçüt ve sayıları kullanır
+//  (3) Hasta alımı: kaç ayda kaç hasta, aylık hız, hedefe (güç analizi) kalan süre ve öngörülen tarih — sekmede ve tüm çalışmalar tablosunda
+// =====================================================================
+const SK_EX24_G=new Set(['Acil–YB','Endoskopi (ünite)','Beyin ölümü','Yaşam sonu, etik ve aile','Yeni 100 · Palyatif']);
+const SK_EX24_T=/arrest|resüsitasyon|yaşam sonu|terminal|ölüm süreci|ölmekte|beyin ölümü|ilk 24 saat|erken ölüm|saatte ölen|acil serv|triaj/;
+const SK_GEBE_T=/gebe|obstetri|peripartum|maternal|postpartum|preeklampsi|eklampsi|hellp/;
+const SKW={fs:new WeakMap(),l0:new WeakMap(),la:new WeakMap(),res:new WeakMap(),rule:new WeakMap()};
+function skRule(s){let R=SKW.rule.get(s);if(R&&R.los===s.los&&R.pop===s.pop)return R;const t=fold(s.t||''),keys=((s.pop||'')+'|'+(s.x||'')).split(/[|&]/);
+ const muaf=SK_EX24_G.has(s.g)||keys.some(k=>k==='ex'||k==='arrest'||k==='bo')||SK_EX24_T.test(t);
+ R={los:s.los,pop:s.pop,minLos:s.los?s.los:(muaf?0:1),muaf,gebe:!(keys.includes('gebe')||SK_GEBE_T.test(t))};SKW.rule.set(s,R);return R}
+const SKP={F:null,v:-1,t:0,d0:'',d1:'',n:0};
+function skPool(){const F=STF||{};const now=performance.now();if(SKP.F===F&&SKP.v===STFV&&now-SKP.t<4000)return SKP;const td=today(),L=[];for(const p in F)for(const a of ((F[p]||{}).a||[]))if(a.ys&&a.ys<=td)L.push(a.ys);L.sort();
+ SKP.F=F;SKP.v=STFV;SKP.t=now;SKP.n=L.length;SKP.d0=L.length?L[Math.floor(L.length*0.01)]:'';SKP.d1=L.length?L[L.length-1]:'';return SKP}
+const skSet=(W,a,arr)=>{let s=W.get(a);if(!s){s=new Set(arr||[]);W.set(a,s)}return s};
+function skEval(s,r0){const F=STF||{},R=skRule(s),ex=new Set(STEX[s.id]||[]),per=s.per,P=skPool();
+ const pop=s.pop&&s.pop!=='all'?s.pop.split('|'):null,xs=s.x?s.x.split('&'):null,nt=s.not?s.not.split('|'):null,nd=s.need?s.need.split(',').map(t=>t.split('/')):null;
+ const c={adm:0,per:0,age:0,los:0,pop:0,x:0,not:0,need:0,man:0,rep:0,n:0,ageU:0,los24:0,out:0,gebe:0};const elig=new Map(),cnt=new Map(),manP=new Set(),extP=new Set();
+ const chk=a=>{if(a.age==null)return 11;if(a.age<18)return 1;if(!a.ye)return 21;if(R.minLos&&a.los<R.minLos)return 2;const fs=skSet(SKW.fs,a,a.f);
+  if(pop&&!pop.some(k=>fs.has(k)))return 3;if(xs&&!xs.every(k=>fs.has(k)))return 4;if(nt&&nt.some(k=>fs.has(k)))return 5;if(R.gebe&&fs.has('gebe'))return 51;
+  if(nd){const L=s.need0?skSet(SKW.l0,a,a.l0):skSet(SKW.la,a,a.la);if(!nd.every(t=>t.some(x=>L.has(x)||fs.has(x))))return 6}return 0};
+ for(const prot in F){const A=(F[prot]||{}).a||[];for(const a of A){if(!a.ys)continue;c.adm++;
+   if(per&&(a.ys<per[0]||a.ys>per[1])){c.per++;if(a.ys>per[1]&&a.ys<=P.d1&&!ex.has(prot)&&chk(a)===0)extP.add(prot);continue}
+   const k=chk(a);if(k){if(k===1||k===11){c.age++;if(k===11)c.ageU++}else if(k===2||k===21){c.los++;if(k===21)c.out++;else c.los24++}else if(k===3)c.pop++;else if(k===4)c.x++;else if(k===5||k===51){c.not++;if(k===51)c.gebe++}else c.need++;continue}
+   if(ex.has(prot)){manP.add(prot);continue}cnt.set(prot,(cnt.get(prot)||0)+1);const o=elig.get(prot);if(!o||a.ys<o.ys)elig.set(prot,{...a,prot})}}
+ c.man=manP.size;c.n=elig.size;cnt.forEach(v=>{c.rep+=v-1});
+ const E=[...elig.values()].sort((a,b)=>a.ys.localeCompare(b.ys)),n=E.length,nex=E.reduce((t,a)=>t+(a.ex||0),0),target=s.target||r0.target;
+ let w0=P.d0,w1=P.d1;if(per){if(per[0]>w0)w0=per[0];if(per[1]<w1)w1=per[1]}const span=w0&&w1&&w0<=w1?Math.max(1,(dayDiff(w0,w1)+1)/30.44):0,rate=span?n/span:0;
+ const eta=n>=target?0:rate>0?Math.ceil((target-n)/rate):Infinity;const late=!!(per&&P.d1&&per[1]<P.d1);let nExt=n;if(late)extP.forEach(p=>{if(!elig.has(p))nExt++});
+ let r1=c.adm;const S=[['YBÜ yatışı (tarihli)',r1],['Protokol dönemi',r1-=c.per],['≥18 yaş (yaşı doğrulanmış)',r1-=c.age],[R.minLos?`YBÜ ≥${R.minLos*24} saat ve çıkış kaydı var`:'YBÜ çıkış kaydı var (süre koşulu yok)',r1-=c.los],
+  ['Popülasyon: '+(pop?pop.map(k=>STL[k]||k).join(' / '):'tüm YBÜ yatışları'),r1-=c.pop],['Ek koşul'+(xs?': '+xs.map(k=>STL[k]||k).join(' + '):''),r1-=c.x],['Dışlama: '+[...(nt||[]).map(k=>STL[k]||k),...(R.gebe?['gebelik / lohusalık']:[])].join(', '),r1-=c.not],['Gerekli veri'+(s.need?': '+q1Need(s).join(', '):''),r1-=c.need]];
+ return{...r0,_k:undefined,E,n,nex,target,span,rate,eta,steps:S,a0:w0,a1:w1,ok:n>=target,fl:c,sk:{rule:R,late,nExt,d0:P.d0,d1:P.d1},_sk:true}}
+const SKSH=new Map();
+{const _se=stEval;stEval=function(s){const r0=_se(s);if(!r0||r0._sk)return r0;let q=SKW.res.get(r0);if(!q){try{q=skEval(s,r0)}catch(e){console.warn('sıkı ölçüt',s.id,e);return r0}
+  try{if(q.E.length>40){const key=[s.pop,s.x,s.not,s.need,s.need0,s.los,s.per,(STEX[s.id]||[]).join(','),q.sk.rule.minLos,q.sk.rule.gebe].join('|'),h=SKSH.get(key);if(h&&h.F===STF&&h.v===STFV&&h.E.length===q.E.length&&h.E[0].prot===q.E[0].prot)q.E=h.E;else{if(SKSH.size>2500)SKSH.clear();SKSH.set(key,{F:STF,v:STFV,E:q.E})}}}catch(e){}SKW.res.set(r0,q)}try{const e=SEM.get(s.id);if(e&&e.r===r0)e.r=q}catch(e){}return q}}
+q1Flow=function(s){const r=stEval(s);return r.fl||{adm:0,per:0,age:0,los:0,pop:0,x:0,not:0,need:0,man:0,rep:0,n:r.n||0}};
+// ---- ölçüt metinleri (protokol kartı, Word protokolü, etik evrakı aynı metni kullanır) ----
+function skD(s,r){const{K}=q1K(s),R=r.sk.rule,per=s.per,need=q1Need(s),D=[];
+ D.push(`Sincan Eğitim ve Araştırma Hastanesi erişkin yoğun bakım ünitesine ${per?fD(per[0])+' – '+fD(per[1]):(r.sk.d0?fD(r.sk.d0)+' – '+fD(r.sk.d1)+' (veri kilit tarihi)':'arşivin kapsadığı dönemde')} tarihleri arasında yatırılan, yatış tarihi kayıtlı tüm ardışık olgular (tam örneklem; seçim yapılmaz)`);
+ D.push('Yatış tarihinde 18 yaş ve üzeri olmak (yaşı kayıtlardan doğrulanabilen olgular)');
+ if(R.minLos)D.push(`YBÜ’de kesintisiz en az ${R.minLos*24} saat (${R.minLos} gün) kalmış olmak`);
+ D.push('YBÜ çıkış tarihi ve çıkış durumu (taburcu / servise devir / sevk / ölüm) kayıtlı olmak — sonlanımı belirlenebilen olgular');
+ if(s.pop!=='all')D.push(`Hedef popülasyon: ${s.pop.split('|').map(q1L).join(' veya ')}${K['Tasarım ve popülasyon']?' — '+K['Tasarım ve popülasyon']:''}. Tanım; tanı listesi, epikriz, seyir notları ve ilgili laboratuvar / işlem kayıtlarında önceden yazılı ölçütlerle, tüm olgulara aynı algoritma uygulanarak saptanır`);
+ else if(K['Tasarım ve popülasyon'])D.push('Popülasyon tanımı: '+K['Tasarım ve popülasyon']);
+ if(s.x)D.push(`Ek koşul (tümü birlikte): ${s.x.split('&').map(q1L).join(' + ')}`);
+ if(need.length)D.push(`Birincil analiz değişkenlerinin (${need.join('; ')}) ${s.need0?'yatışın ilk 24 saati içinde':'YBÜ yatışı süresince'} en az bir geçerli ölçümünün bulunması`);
+ if(K._dah)D.push('Protokol metnindeki ölçütler: '+K._dah+' — kayıt üzerinden araştırmacı tarafından doğrulanır');
+ D.push('Aynı hastanın birden çok YBÜ yatışı varsa yalnız ölçütleri karşılayan ilk yatış (indeks yatış) alınır');return D}
+function skX(s,r){const{K}=q1K(s),R=r.sk.rule,c=r.fl,need=q1Need(s),X=[];
+ X.push([`18 yaşından küçük (n = ${c.age-c.ageU}) ya da yaşı kayıtlardan doğrulanamayan (n = ${c.ageU}) olgular`,c.age]);if(s.per)X.push(['Protokol dönemi dışındaki yatışlar',c.per]);
+ X.push([(R.minLos?`YBÜ kalışı ${R.minLos*24} saatten kısa olan — ilk ${R.minLos*24} saatte ölüm, taburculuk ya da devir (n = ${c.los24}); `:'')+`YBÜ çıkış tarihi / durumu kayıtlı olmayan, veri kilit tarihinde hâlâ yatan ya da sonlanımı belirlenemeyen olgular (n = ${c.out})`,c.los]);
+ if(s.pop!=='all'||s.x)X.push(['Hedef popülasyon tanımını / ek koşulu karşılamayan yatışlar (uygun değil)',c.pop+c.x]);
+ if(s.not||R.gebe)X.push([`Şu durumlardan herhangi biri: ${[...(s.not?s.not.split('|').map(q1L):[]),...(R.gebe?['gebelik / lohusalık']:[])].join(', ')}`,c.not]);
+ if(need.length)X.push(['Birincil analiz değişkeni hiç ölçülmemiş olgular (eksik birincil veri)',c.need]);
+ if(K._dis)X.push(['Protokol metnindeki dışlama ölçütleri: '+K._dis+' — kayıt üzerinden araştırmacı tarafından doğrulanır; sayısı akış şemasına elle dışlama olarak işlenir',null]);
+ X.push(['Aynı hastanın indeks yatıştan sonraki tekrarlayan YBÜ yatışları — yalnız ilk uygun yatış (indeks) analiz edilir; gözlemlerin bağımsızlığı korunur',c.rep]);
+ X.push(['Araştırmacı tarafından gerekçesi kayda geçirilerek elle dışlanan olgular',c.man]);return X}
+{const _qp=q1Proto;q1Proto=function(s,R,b){const Q=_qp(s,R,b);try{const r=R&&R._sk?R:stEval(s);if(r&&r._sk){const D=skD(s,r),X=skX(s,r);Q.D=D;Q.X=X;Q.fl=r.fl;const put=(t,L)=>{const e=(Q.S||[]).find(z=>z[0]===t);if(e)e[1]=L};put('Dahil etme ölçütleri',D);put('Dışlama ölçütleri',X.map(([t,n])=>n==null?t:`${t} (n = ${n})`))}}catch(e){console.warn('sıkı protokol',e)}return Q}}
+{const _ec=etCrit;etCrit=function(s){const cr=_ec(s);try{const R=skRule(s);
+  cr.inc=cr.inc.filter(x=>!/^≥ ?18 yaş$/.test(x.trim()));cr.exc=cr.exc.filter(x=>!/^<18 yaş$/.test(x.trim())&&!/tekrarlayan yatış/.test(fold(x)));
+  cr.inc.unshift('yatış tarihinde 18 yaş ve üzeri (yaşı kayıtlardan doğrulanabilen)');
+  if(!s.per){const P=skPool();if(P.d0)cr.inc.push(`${fD(P.d0)} – ${fD(P.d1)} (veri kilit tarihi) arasında yatışı olan`)}
+  if(R.minLos&&!s.los)cr.inc.push('YBÜ’de kesintisiz en az 24 saat kalmış olan');cr.inc.push('YBÜ çıkış tarihi ve çıkış durumu kayıtlı (sonlanımı belirlenebilen) olan');cr.inc.push('aynı hastanın birden çok yatışında yalnız ölçütleri karşılayan ilk yatış (indeks yatış)');
+  cr.exc.unshift('18 yaşından küçük ya da yaşı kayıtlardan doğrulanamayan olgular');if(R.minLos)cr.exc.push(`YBÜ kalışı ${R.minLos*24} saatten kısa olan olgular`);cr.exc.push('YBÜ çıkış kaydı olmayan (veri kilit tarihinde hâlâ yatan ya da sonlanımı belirlenemeyen) olgular');
+  if(R.gebe&&!cr.exc.some(x=>/gebe/.test(fold(x))))cr.exc.push('gebelik / lohusalık');cr.exc.push('indeks yatıştan sonraki tekrarlayan YBÜ yatışları (gözlemlerin bağımsızlığı için)');
+  if(!cr.exc.some(x=>/eksik/.test(fold(x))))cr.exc.push('birincil değişken verisi eksik olan olgular')}catch(e){}return cr}}
+// ---- hasta alımı: süre, hız, hedefe kalan süre ----
+const skAy=n=>n===Infinity?'—':n>=24?`${(n/12).toFixed(1).replace('.',',')} yıl`:`${Math.round(n)} ay`;
+const skAddAy=(iso,m)=>{if(!iso||!isFinite(m))return'';const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+Math.round(m*30.44));return d.toISOString().slice(0,10)};
+function skAcc(s,r){r=r||stEval(s);const k=r.sk||{},n=r.n||0,tg=r.target||0,rate=r.rate||0,late=!!k.late,nExt=late?k.nExt:n,kalan=Math.max(0,tg-n),kalanE=Math.max(0,tg-nExt);
+ const etaE=kalanE===0?0:rate>0?Math.ceil(kalanE/rate):Infinity,toplam=rate>0?tg/rate:Infinity,bas=late?k.d1:(r.a1||k.d1),tarih=etaE===0||!isFinite(etaE)?'':skAddAy(bas,etaE);
+ const sinif=n>=tg?'Hedefe ulaştı':nExt>=tg?'Dönem veri sonuna uzatılırsa ulaşır':!(rate>0)?'Uygun hasta yok — bu veriyle öngörülemez':etaE<=12?'≤12 ay':etaE<=36?'13–36 ay':'>36 ay — tek merkezde gerçekçi değil';
+ return{n,tg,pct:tg?Math.round(100*n/tg):0,w0:r.a0||'',w1:r.a1||'',span:r.span||0,rate,kalan,late,nExt,etaE,toplam,tarih,sinif,d1:k.d1||''}}
+const skRate=x=>x>=10?Math.round(x).toString():x.toFixed(x>=1?1:2).replace('.',',');
+function skAccText(A){return A.n>=A.tg?`Hedefe ulaşıldı (${A.n}/${A.tg}).`:!(A.rate>0)?`Bu ölçütlerle dönem içinde uygun hasta yok; mevcut veriyle hedefe (${A.tg}) ulaşma süresi öngörülemez — ölçütler, dönem ya da merkez sayısı gözden geçirilmelidir.`:
+  `${fD(A.w0)} – ${fD(A.w1)} arasında ${skAy(A.span)} içinde ${A.n} hasta dahil edildi (≈ ${skRate(A.rate)} hasta/ay). Hedef ${A.tg} için aynı hızla toplam ≈ ${skAy(A.toplam)} gerekir.`+(A.late?` Çalışma dönemi veri sonuna (${fD(A.d1)}) uzatılırsa ${A.nExt} hasta olur.`:'')+(A.etaE===0?' Bu uzatmayla hedefe ulaşılır.':` Kalan ${Math.max(0,A.tg-A.nExt)} hasta için ≈ ${skAy(A.etaE)} daha hasta alımı gerekir${A.tarih?` (öngörülen tarih ≈ ${fD(A.tarih)})`:''}.`)}
+const skCol=c=>/ulaş/.test(c)?'#15803d':c==='≤12 ay'?'#0369a1':c==='13–36 ay'?'#b45309':'#b91c1c';
+try{CZ_SKIP.add('stacc')}catch(e){}
+function skCard(v,s){let c=$('#stacc');if(!c){c=document.createElement('div');c.id='stacc';c.className='card';c.style.cssText='margin-bottom:10px;border-left:5px solid #7c3aed';const a=$('#stbr')||$('#sttop');a?a.after(c):v.prepend(c)}
+ const r=stEval(s),A=skAcc(s,r),f=r.fl||{},R=(r.sk||{}).rule||{};const tile=(t,b,sub)=>`<div style="flex:1;min-width:140px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:8px"><div class="sm muted">${t}</div><div style="font-size:18px;font-weight:700">${b}</div><div class="sm muted">${sub||''}</div></div>`;
+ c.innerHTML=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:14px">⏱ Hasta alımı ve hedefe ulaşma — sıkı ölçütlerle</b><span style="background:${skCol(A.sinif)};color:#fff;border-radius:10px;padding:1px 10px;font-size:12px;font-weight:600">${esc(A.sinif)}</span></div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${tile('Dahil edilen / hedef',`${A.n} / ${A.tg}`,`%${A.pct}`)}${tile('Gözlem dönemi',A.w0?`${fD(A.w0)} – ${fD(A.w1)}`:'—',A.span?skAy(A.span):'')}${tile('Alım hızı',A.rate>0?`${skRate(A.rate)} hasta/ay`:'—','sıkı ölçütleri karşılayan')}${tile('Hedefe kalan süre',A.n>=A.tg?'0':skAy(A.etaE),A.tarih?'≈ '+fD(A.tarih):A.late&&A.nExt>=A.tg?'dönem uzatılırsa ulaşır':'')}</div>
+ <div style="font-size:13px">${esc(skAccText(A))}</div>
+ <div class="sm muted" style="margin-top:6px">Uygulanan ölçütler: ≥18 yaş (yaşı doğrulanmış) · ${R.minLos?`YBÜ ≥${R.minLos*24} saat`:'süre koşulu yok (konu gereği)'} · çıkış kaydı var · ${R.gebe?'gebelik/lohusalık dışlanır · ':''}hasta başına ilk uygun yatış. Akış: ${f.adm||0} yatış → dönem dışı ${f.per||0} · yaş ${f.age||0} · süre/çıkış ${f.los||0} · popülasyon ${(f.pop||0)+(f.x||0)} · dışlama ${f.not||0} · eksik veri ${f.need||0} · tekrar yatış ${f.rep||0} · elle ${f.man||0} → <b>${f.n||0} hasta</b>. Hız, veritabanındaki yatışlara göre hesaplanır; havuz taraması bitmemişse gerçek hız daha yüksektir.</div>`}
+{const _sd=stDetail;stDetail=function(v,s){const r=_sd.apply(this,arguments);try{skCard(v,s)}catch(e){console.warn('alım kartı',e)}return r}}
+// ---- tüm çalışmalar: alım süresi tablosu ----
+const SKS={open:false,g:'',b:'',c:'',q:'',pg:0,rows:null,sig:'',busy:false};
+const skSig=()=>STUDIES.length+'|'+META.size+'|'+Object.keys(STF||{}).length+'|'+STFV;
+async function skBuild(){if(SKS.busy)return;SKS.busy=true;try{await stLoad();const R=[];for(let i=0;i<STUDIES.length;i++){const s=STUDIES[i],r=stEval(s);R.push({s,no:i+1,r,A:skAcc(s,r)});if(i%10===9)await sleep(0)}SKS.rows=R;SKS.sig=skSig()}finally{SKS.busy=false}skDraw()}
+function skFilt(){let R=SKS.rows||[];if(SKS.g)R=R.filter(x=>x.s.g===SKS.g);if(SKS.b&&typeof brHas==='function')R=R.filter(x=>brHas(x.s,SKS.b));if(SKS.c)R=R.filter(x=>x.A.sinif===SKS.c);const q=hkLo(SKS.q||'');if(q)R=R.filter(x=>hkLo(x.s.id+' '+x.s.t+' '+x.s.g).includes(q));
+ return R.slice().sort((a,b)=>dolOran(b.r)-dolOran(a.r)||b.A.n-a.A.n||a.no-b.no)}
+const SK_SINIF=['Hedefe ulaştı','Dönem veri sonuna uzatılırsa ulaşır','≤12 ay','13–36 ay','>36 ay — tek merkezde gerçekçi değil','Uygun hasta yok — bu veriyle öngörülemez'];
+function skDraw(){const c=$('#skov');if(!c)return;const body=c.querySelector('#skovb');c.querySelector('#skovt').textContent=SKS.open?'▲':'▼ (açmak için tıklayın)';if(!SKS.open){body.innerHTML='';return}
+ if(!SKS.rows||SKS.sig!==skSig()){if(!SKS.busy)skBuild();body.innerHTML='<div class="sm muted">⏳ Tüm çalışmalar sıkı ölçütlerle değerlendiriliyor…</div>';return}
+ const R=skFilt(),PER=40,pages=Math.max(1,Math.ceil(R.length/PER));if(SKS.pg>=pages)SKS.pg=0;const gs=[...new Set(STUDIES.map(s=>s.g))],cn=k=>(SKS.rows||[]).filter(x=>x.A.sinif===k).length;
+ body.innerHTML=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${SK_SINIF.map(k=>`<span style="border:1px solid ${skCol(k)};color:${skCol(k)};border-radius:10px;padding:1px 9px;font-size:12px">${esc(k)}: <b>${cn(k)}</b></span>`).join('')}</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0"><select id="skc"><option value="">Durum: tümü</option>${SK_SINIF.map(k=>`<option${SKS.c===k?' selected':''}>${esc(k)}</option>`).join('')}</select><select id="skg"><option value="">Tüm gruplar</option>${gs.map(g=>`<option${g===SKS.g?' selected':''}>${esc(g)}</option>`).join('')}</select>${typeof brOpts==='function'?`<select id="skb" style="max-width:210px">${brOpts(SKS.b)}</select>`:''}<input id="skq" placeholder="çalışma ara" value="${esc(SKS.q)}" style="width:160px"><span class="sm muted">${R.length} çalışma</span><span class="sp"></span><button class="btn s" id="skxl" style="background:#15803d;border-color:#15803d">📊 Excel</button><button class="btn s g" id="skwd">📄 Word</button></div>
+ <div class="scr" style="max-height:520px"><table class="t"><tr><th>#</th><th>Çalışma</th><th>Dönem</th><th style="text-align:right">Süre</th><th style="text-align:right">Dahil / hedef</th><th style="text-align:right">%</th><th style="text-align:right">Hız (hasta/ay)</th><th style="text-align:right">Hedefe kalan</th><th>Öngörülen tarih</th><th>Durum</th></tr>${R.slice(SKS.pg*PER,SKS.pg*PER+PER).map(x=>{const A=x.A;return `<tr><td>${x.no}</td><td><a href="#" data-sko="${esc(x.s.id)}">${esc(x.s.id)}</a> ${esc(x.s.t.length>80?x.s.t.slice(0,78)+'…':x.s.t)}</td><td style="white-space:nowrap" class="sm">${A.w0?fD(A.w0)+' – '+fD(A.w1):'—'}</td><td style="text-align:right">${A.span?skAy(A.span):'—'}</td><td style="text-align:right">${A.n} / ${A.tg}${A.late&&A.nExt>A.n?` <span class="sm muted" title="dönem veri sonuna uzatılırsa">(→${A.nExt})</span>`:''}</td><td style="text-align:right">${A.pct}</td><td style="text-align:right">${A.rate>0?skRate(A.rate):'—'}</td><td style="text-align:right">${A.n>=A.tg?'0':skAy(A.etaE)}</td><td>${A.tarih?fD(A.tarih):''}</td><td style="color:${skCol(A.sinif)};font-weight:600" class="sm">${esc(A.sinif)}</td></tr>`}).join('')}</table></div>
+ ${pages>1?`<div style="margin-top:6px;display:flex;gap:6px;align-items:center"><button class="btn s g" id="skp0"${SKS.pg?'':' disabled'}>‹</button><span class="sm">Sayfa ${SKS.pg+1}/${pages}</span><button class="btn s g" id="skp1"${SKS.pg<pages-1?'':' disabled'}>›</button></div>`:''}
+ <div class="sm muted" style="margin-top:6px">Sayılar sıkı ölçütlerle seçilen hastalardır. Hız = dönem içinde dahil edilen hasta ÷ gözlem ayı. “Hedefe kalan” aynı hızın süreceği varsayımıyla hesaplanır; (→n) çalışma dönemi veri sonuna uzatılırsa ulaşılacak sayıdır. Havuz taraması bitmemişse hızlar düşük kalır.</div>`;
+ const on=(id,ev,f)=>{const e=body.querySelector(id);if(e)e[ev]=f};on('#skc','onchange',e=>{SKS.c=e.target.value;SKS.pg=0;skDraw()});on('#skg','onchange',e=>{SKS.g=e.target.value;SKS.pg=0;skDraw()});on('#skb','onchange',e=>{SKS.b=e.target.value;SKS.pg=0;skDraw()});
+ const q=body.querySelector('#skq');q.onkeydown=e=>e.stopPropagation();q.oninput=()=>{clearTimeout(skDraw.t);skDraw.t=setTimeout(()=>{SKS.q=q.value;SKS.pg=0;skDraw();const n=$('#skq');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}},260)};
+ on('#skp0','onclick',()=>{SKS.pg--;skDraw()});on('#skp1','onclick',()=>{SKS.pg++;skDraw()});on('#skxl','onclick',()=>skExcel(skFilt()));on('#skwd','onclick',()=>skWord(skFilt()));
+ body.querySelectorAll('[data-sko]').forEach(a=>a.onclick=e=>{e.preventDefault();stOpen(a.dataset.sko)})}
+function skInit(v){if(STSEL)return;let c=$('#skov');if(!c){c=document.createElement('div');c.className='card';c.id='skov';c.style.margin='10px 0';c.innerHTML='<h3 style="text-transform:none;cursor:pointer" id="skovh">⏱ Hasta alım hızı ve hedefe ulaşma süresi — tüm çalışmalar (sıkı ölçütlerle) <span class="sm muted" id="skovt"></span></h3><div id="skovb"></div>';const a=$('#drov')||$('#brcard')||v.querySelector('.card');a?a.after(c):v.prepend(c);c.querySelector('#skovh').onclick=()=>{SKS.open=!SKS.open;skDraw()}}skDraw()}
+try{CZ_SKIP.add('skov')}catch(e){}
+function skRowsX(L){const A=[['No','Çalışma no','Başlık','Grup','Branş','Sorumlu araştırmacı','Dönem başı','Dönem sonu','Gözlem süresi (ay)','Dahil edilen','Hedef (güç analizi)','Hedef doluluk %','Hız (hasta/ay)','Kalan hasta','Dönem veri sonuna uzatılırsa n','Hedefe kalan süre (ay)','Öngörülen tarih','Hedef için toplam süre (ay)','Durum']];
+ L.forEach(x=>{const a=x.A;A.push([x.no,x.s.id,x.s.t,x.s.g,(x.s.br||[]).join(' + '),typeof hkAd==='function'?hkAd(x.s.id):'',a.w0?fD(a.w0):'',a.w1?fD(a.w1):'',a.span?Math.round(a.span*10)/10:'',a.n,a.tg,a.pct,a.rate>0?Math.round(a.rate*100)/100:0,a.kalan,a.late?a.nExt:'',a.n>=a.tg?0:isFinite(a.etaE)?a.etaE:'',a.tarih?fD(a.tarih):'',isFinite(a.toplam)?Math.round(a.toplam):'',a.sinif])});return A}
+function skExcel(L){const B=[['Çalışma no','Başlık','Tarihli yatış','Dönem dışı','<18 yaş / yaşı doğrulanamayan','(yaşı doğrulanamayan)','<24 saat ya da çıkış kaydı yok','(çıkış kaydı yok)','Popülasyon / ek koşul dışı','Dışlama ölçütü (gebelik dahil)','(gebelik)','Birincil veri eksik','Tekrarlayan yatış','Elle dışlanan','Dahil edilen hasta','24 saat koşulu','Gebelik dışlaması']];
+ L.forEach(x=>{const f=x.r.fl||{},R=(x.r.sk||{}).rule||{};B.push([x.s.id,x.s.t,f.adm||0,f.per||0,f.age||0,f.ageU||0,f.los||0,f.out||0,(f.pop||0)+(f.x||0),f.not||0,f.gebe||0,f.need||0,f.rep||0,f.man||0,f.n||0,R.minLos?`≥${R.minLos*24} saat`:'uygulanmaz (konu gereği)',R.gebe?'uygulanır':'uygulanmaz (obstetrik)'])});
+ dl(xlsx([{name:'Alım süresi',rows:skRowsX(L)},{name:'Hasta akışı (ölçütler)',rows:B}]),`calisma_alim_suresi_${today()}.xlsx`)}
+function skWord(L){const te=new TextEncoder();const P=(t,o)=>{o=o||{};return `<w:p><w:pPr><w:spacing w:before="${o.sp||0}" w:after="${o.af==null?60:o.af}"/>${o.c?'<w:jc w:val="center"/>':''}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>${o.b?'<w:b/>':''}${o.col?`<w:color w:val="${o.col}"/>`:''}<w:sz w:val="${o.sz||20}"/><w:szCs w:val="${o.sz||20}"/></w:rPr><w:t xml:space="preserve">${xe(t)}</w:t></w:r></w:p>`};
+ const TC=(t,w,hd)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${hd?'<w:shd w:val="clear" w:color="auto" w:fill="E2E8F0"/>':''}</w:tcPr>${P(t,{b:hd,sz:15,af:20})}</w:tc>`;
+ const W=[450,1250,4700,1900,800,1150,650,900,1000,1200,1800],H=['#','Çalışma no','Başlık','Dönem','Süre','Dahil / hedef','%','Hız (hasta/ay)','Hedefe kalan','Öngörülen tarih','Durum'];
+ const rows=L.map((x,i)=>{const a=x.A;return[i+1,x.s.id,x.s.t,a.w0?fD(a.w0)+' – '+fD(a.w1):'—',a.span?skAy(a.span):'—',`${a.n} / ${a.tg}${a.late&&a.nExt>a.n?' (→'+a.nExt+')':''}`,a.pct,a.rate>0?skRate(a.rate):'—',a.n>=a.tg?'0':skAy(a.etaE),a.tarih?fD(a.tarih):'',a.sinif]});
+ const tbl=`<w:tbl><w:tblPr><w:tblW w:w="${W.reduce((a,b)=>a+b,0)}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(b=>`<w:${b} w:val="single" w:sz="4" w:space="0" w:color="94A3B8"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${W.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>${H.map((x,i)=>TC(x,W[i],1)).join('')}</w:tr>${rows.map(r=>`<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((x,i)=>TC(x==null?'':String(x),W[i])).join('')}</w:tr>`).join('')}</w:tbl>`;
+ const cn=k=>L.filter(x=>x.A.sinif===k).length;
+ const b=P('Hasta Alım Hızı ve Hedefe Ulaşma Süresi — Sıkı Ölçütlerle',{b:1,sz:28,c:1,af:40})+P(`${new Date().toLocaleDateString('tr-TR')} · ${L.length} çalışma · hasta verisi içermez`,{sz:18,c:1,col:'475569',af:120})
+  +P('Uygulanan ortak ölçütler: yaşı doğrulanmış ≥18 yaş; YBÜ kalışı ≥24 saat (konusu erken ölüm, acil, yaşam sonu ya da beyin ölümü olan çalışmalar hariç); YBÜ çıkış tarihi ve durumu kayıtlı; gebelik/lohusalık dışlanır (obstetrik çalışmalar hariç); hasta başına yalnız ilk uygun yatış. Bunlara her çalışmanın kendi popülasyon, ek koşul, dışlama ve birincil veri ölçütleri eklenir.',{sz:17,af:80})
+  +P('Özet: '+SK_SINIF.map(k=>`${k}: ${cn(k)}`).join(' · '),{sz:17,b:1,af:120})+tbl
+  +P('Hız = dönem içinde dahil edilen hasta ÷ gözlem ayı. “Hedefe kalan” aynı hızın süreceği varsayımına dayanır; (→n) çalışma dönemi veri sonuna uzatılırsa ulaşılacak hasta sayısıdır. Havuz taraması tamamlanmamışsa hızlar olduğundan düşük görünür. Hedefler güç analizinden gelen örneklem büyüklükleridir.',{sz:15,sp:160,col:'64748B'});
+ const doc=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${b}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="850" w:right="500" w:bottom="850" w:left="500" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+ const files=[['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+  ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],['word/document.xml',doc]].map(([n,x])=>[n,te.encode(x)]);
+ dl(zipBin(files,'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),`calisma_alim_suresi_${today()}.docx`)}
+{const _rc=renderCal;renderCal=async function(){const r=await _rc.apply(this,arguments);try{const v=$('#v_cal');if(v&&!STSEL){skInit(v);
+   v.querySelectorAll('.stb[data-st]').forEach(b=>{if(b.dataset.skd)return;b.dataset.skd=1;const s=STUDIES.find(x=>x.id===b.dataset.st);if(!s)return;const A=skAcc(s);b.title+=`\nalım: ${A.rate>0?skRate(A.rate)+' hasta/ay':'—'} · hedefe kalan: ${A.n>=A.tg?'ulaşıldı':skAy(A.etaE)}${A.tarih?' (≈ '+fD(A.tarih)+')':''} · ${A.sinif}`})}}catch(e){console.warn('alım tablosu',e)}return r};window.renderCal=renderCal}
+
+</script>
 </body>
 </html>
