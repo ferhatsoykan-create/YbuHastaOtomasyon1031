@@ -1,6 +1,39 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
+<script>
+/* HERKÜL r78 · Plan A — erken koruma katmanı: aralıklı işleri (setInterval) kilit-geçirmez yapar.
+   • aynı iş üst üste binmez (async iş bitmeden yeni tur başlamaz)  • ekran takılıyorsa (gecikme) tur atlanır, 3 atlamadan sonra mutlaka çalışır
+   • çökme sonrası "güvenli mod": ilk 20 sn arka plan işleri bekletilir  • gizli sekmede turlar seyreltilir */
+(function(){
+if(window.__HK)return;
+const H=window.__HK={lag:0,skip:0,ran:0,safe:false,t0:Date.now(),long:0,err:0};
+try{const hb=+localStorage.getItem('hk_hb')||0,cl=localStorage.getItem('hk_clean');
+ if(hb&&cl==='0'&&Date.now()-hb<7*864e5){H.safe=true;localStorage.setItem('hk_crash',String((+localStorage.getItem('hk_crash')||0)+1))}
+ localStorage.setItem('hk_clean','0')}catch(e){}
+const bye=()=>{try{localStorage.setItem('hk_clean','1')}catch(e){}};
+addEventListener('pagehide',bye);addEventListener('beforeunload',bye);
+addEventListener('pageshow',()=>{try{localStorage.setItem('hk_clean','0')}catch(e){}});
+setInterval(()=>{try{localStorage.setItem('hk_hb',String(Date.now()))}catch(e){}},2000);
+/* gecikme ölçer: 100 ms'lik zamanlayıcı ne kadar geç çalışıyor? */
+{let last=performance.now();const tick=()=>{const n=performance.now(),d=n-last-100;last=n;H.lag=H.lag*.6+Math.max(0,d)*.4;if(d>1000)H.long++;setTimeout(tick,100)};setTimeout(tick,100)}
+const SI=window.setInterval.bind(window);
+window.setInterval=function(fn,ms,...a){if(typeof fn!=='function')return SI(fn,ms,...a);
+ let run=false,sk=0,n=0;
+ return SI(function(){
+  n++;
+  if(run&&sk<30){sk++;H.skip++;return}                                   // önceki tur bitmedi → üst üste binme
+  const young=Date.now()-H.t0;
+  if(H.safe&&young<20000&&ms>=1000&&sk<6){sk++;H.skip++;return}          // güvenli mod: ilk 20 sn bekle
+  if(document.hidden&&ms<5000&&n%4&&sk<6){sk++;H.skip++;return}          // gizli sekme: seyrelt
+  if(H.lag>120&&ms>=1000&&sk<3){sk++;H.skip++;return}                    // arayüz takılıyor → bu tur atlanır (en çok 3 kez)
+  sk=0;H.ran++;
+  let r;try{r=fn.apply(this,a)}catch(e){H.err++;throw e}
+  if(r&&typeof r.then==='function'){run=true;const f=()=>{run=false};r.then(f,f)}
+  return r},ms)};
+})();
+</script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HERKÜL — v16</title>
@@ -121,6 +154,7 @@ svg.ch text{fill:var(--mut);font-size:10px}
 #lock h2{font-size:20px;margin:6px 0 2px}#lock input{font-size:28px;letter-spacing:14px;text-align:center;width:100%;margin:16px 0 6px;padding:9px;border:2px solid #cbd5e1;border-radius:10px}
 #lock .pinerr{color:#dc2626;font-weight:700;min-height:20px}#lock button{background:#0e7490;color:#fff;border:0;border-radius:9px;padding:10px 22px;font-weight:800;font-size:15px;cursor:pointer;width:100%}
 </style>
+<style>#gears{margin-left:auto;flex:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}#gears+#anon{margin-left:6px}@media(prefers-reduced-motion:reduce){#gears{display:none}}</style>
 </head>
 <body>
 <div id="lock"><div class="pinbox"><div style="font-size:44px">🏥</div><h2>HERKÜL v16</h2><div style="color:#64748b;font-size:13px">Yoğun bakım hasta verileri — yetkili kullanıcı girişi</div>
@@ -136,6 +170,7 @@ svg.ch text{fill:var(--mut);font-size:10px}
   <button data-v="disa">📤 Dışa Aktar / Yedek</button>
   <button data-v="not">📝 Güncelleme Notları</button>
  </div>
+ <svg id="gears" viewBox="0 0 40.5 32" width="40" height="32" aria-hidden="true" focusable="false"><g><path d="M21.59 14.64 L24.07 15.13 L24.07 16.87 L21.59 17.36 A8.70 8.70 0 0 1 21.12 19.12 L23.02 20.78 L22.15 22.29 L19.76 21.48 A8.70 8.70 0 0 1 18.48 22.76 L19.29 25.15 L17.78 26.02 L16.12 24.12 A8.70 8.70 0 0 1 14.36 24.59 L13.87 27.07 L12.13 27.07 L11.64 24.59 A8.70 8.70 0 0 1 9.88 24.12 L8.22 26.02 L6.71 25.15 L7.52 22.76 A8.70 8.70 0 0 1 6.24 21.48 L3.85 22.29 L2.98 20.78 L4.88 19.12 A8.70 8.70 0 0 1 4.41 17.36 L1.93 16.87 L1.93 15.13 L4.41 14.64 A8.70 8.70 0 0 1 4.88 12.88 L2.98 11.22 L3.85 9.71 L6.24 10.52 A8.70 8.70 0 0 1 7.52 9.24 L6.71 6.85 L8.22 5.98 L9.88 7.88 A8.70 8.70 0 0 1 11.64 7.41 L12.13 4.93 L13.87 4.93 L14.36 7.41 A8.70 8.70 0 0 1 16.12 7.88 L17.78 5.98 L19.29 6.85 L18.48 9.24 A8.70 8.70 0 0 1 19.76 10.52 L22.15 9.71 L23.02 11.22 L21.12 12.88 A8.70 8.70 0 0 1 21.59 14.64 Z M11.20 16.00 a1.80 1.80 0 1 0 3.60 0 a1.80 1.80 0 1 0 -3.60 0Z" fill="#fff" fill-opacity=".92" fill-rule="evenodd"/><circle cx="13" cy="16" r="6.8" fill="none" stroke="#1e3a8a" stroke-opacity=".35" stroke-width=".8"/><animateTransform attributeName="transform" type="rotate" from="0 13 16" to="360 13 16" dur="6s" repeatCount="indefinite"/></g><g><path d="M24.36 15.14 L22.16 13.92 L22.77 12.23 L25.24 12.71 A6.20 6.20 0 0 1 26.35 11.39 L25.45 9.04 L27.00 8.14 L28.58 10.10 A6.20 6.20 0 0 1 30.28 9.80 L31.10 7.42 L32.87 7.73 L32.82 10.25 A6.20 6.20 0 0 1 34.32 11.11 L36.47 9.81 L37.63 11.19 L35.97 13.09 A6.20 6.20 0 0 1 36.56 14.71 L39.05 15.10 L39.05 16.90 L36.56 17.29 A6.20 6.20 0 0 1 35.97 18.91 L37.63 20.81 L36.47 22.19 L34.32 20.89 A6.20 6.20 0 0 1 32.82 21.75 L32.87 24.27 L31.10 24.58 L30.28 22.20 A6.20 6.20 0 0 1 28.58 21.90 L27.00 23.86 L25.45 22.96 L26.35 20.61 A6.20 6.20 0 0 1 25.24 19.29 L22.77 19.77 L22.16 18.08 L24.36 16.86 A6.20 6.20 0 0 1 24.36 15.14 Z M28.70 16.00 a1.80 1.80 0 1 0 3.60 0 a1.80 1.80 0 1 0 -3.60 0Z" fill="#fbbf24" fill-rule="evenodd"/><circle cx="30.50" cy="16" r="4.9" fill="none" stroke="#92400e" stroke-opacity=".4" stroke-width=".8"/><animateTransform attributeName="transform" type="rotate" from="0 30.50 16" to="-480 30.50 16" dur="6s" repeatCount="indefinite"/></g></svg>
  <button id="anon" title="Hasta adlarını ilk 3 harfle gösterir, TC kimlik numaralarını gizler">🕶 Anonim: KAPALI</button>
  <div id="stat"></div>
 </div>
@@ -8205,12 +8240,16 @@ EDT_STUDIES.forEach(s=>{if(!STUDIES.find(x=>x.id===s.id))STUDIES.push(s)});
 <script>
 /* SÜRÜM 16 · r75 — Çalışmalarda anahtar kelime arama: tüm çalışma içeriğinde (başlık, açıklama, kart, kriterler, kaynaklar…) geçen kelimeleri arar, eşleşen çalışmaları ve kelimeleri listeler */
 (function(){
-const F1=c=>{const l=c.toLocaleLowerCase('tr');const m={'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i','û':'u'}[l];return m||(l.length===1?l:c)};
-const kf=s=>{let o='';for(const c of String(s)){o+=F1(c)}return o};
+const FM={'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i','û':'u'};
+const kf=s=>String(s).replace(/İ/g,'i').replace(/I/g,'i').toLowerCase().replace(/[çğıöşüâîû]/g,c=>FM[c]);
 const LAB={t:'Başlık',d:'Açıklama',g:'Grup',src:'Kaynak',id:'Kod',pop:'Popülasyon',x:'Dışlama etiketleri',not:'Hariç etiket',need:'Gerekli veri',kr:'Kriter',br:'Branş',near:'Benzer çalışma',kod:'Kod',los:'YB süresi'};
 let IDX=null,IDXN=-1;
 function walk(v,l,out){if(v==null)return;const t=typeof v;if(t==='string'||t==='number'){const s=String(v);if(s.trim())out.push({l,t:s,f:kf(s)});return}if(Array.isArray(v)){v.forEach(x=>walk(x,l,out));return}if(t==='object'){for(const k in v)walk(v[k],l,out)}}
-function build(){if(IDX&&IDXN===STUDIES.length)return IDX;IDX=STUDIES.map((s,i)=>{const p=[];for(const k in s){if(typeof s[k]==='function')continue;if(k==='card'){for(const ck in s.card)walk(s.card[ck],ck,p)}else walk(s[k],LAB[k]||k,p)}return{s,no:i+1,p}});IDXN=STUDIES.length;return IDX}
+const mk1=(s,i)=>{const p=[];for(const k in s){if(typeof s[k]==='function')continue;if(k==='card'){for(const ck in s.card)walk(s.card[ck],ck,p)}else walk(s[k],LAB[k]||k,p)}return{s,no:i+1,p}};
+let IDXP=[];function build(){if(IDX&&IDXN===STUDIES.length)return IDX;if(IDXP.length>STUDIES.length)IDXP=[];for(let i=IDXP.length;i<STUDIES.length;i++)IDXP.push(mk1(STUDIES[i],i));IDX=IDXP;IDXN=STUDIES.length;return IDX}
+window.__kwWarm=function(){/* boşta, 40'ar çalışmalık dilimlerle indeksi önceden hazırla */let i=IDXP.length;if(i>=STUDIES.length||IDX)return;const t=performance.now();while(i<STUDIES.length&&performance.now()-t<8){IDXP.push(mk1(STUDIES[i],i));i++}if(i<STUDIES.length)(window.requestIdleCallback||setTimeout)(window.__kwWarm,{timeout:400});else{IDX=IDXP;IDXN=STUDIES.length}};
+window.__kwDrop=()=>{IDX=null;IDXP=[];IDXN=-1};
+(window.requestIdleCallback||setTimeout)(window.__kwWarm,{timeout:3000});
 const rangesOf=(f,toks)=>{const R=[];for(const t of toks){let i=0;while((i=f.indexOf(t,i))>=0){R.push([i,i+t.length]);i+=t.length}}R.sort((a,b)=>a[0]-b[0]);const M=[];for(const r of R){const l=M[M.length-1];if(l&&r[0]<=l[1])l[1]=Math.max(l[1],r[1]);else M.push(r.slice())}return M};
 const markHTML=(txt,f,toks,a,b)=>{const M=rangesOf(f,toks).filter(r=>r[1]>a&&r[0]<b);let o='',p=a;for(const r of M){const s=Math.max(r[0],a),e=Math.min(r[1],b);o+=esc(txt.slice(p,s))+'<mark class="kwm">'+esc(txt.slice(s,e))+'</mark>';p=e}return o+esc(txt.slice(p,b))};
 const isW=c=>/[0-9a-zA-ZçğıöşüÇĞİÖŞÜâîû\-]/.test(c);
@@ -8365,10 +8404,37 @@ const RENDER={epk:renderEpk,mak:renderMak,drg:renderDrg};
 {const nav=$('#nav'),a=nav&&nav.querySelector('[data-v="ana"]');if(nav&&a&&!nav.querySelector('[data-v="epk"]')){const mk=(v,t)=>{const b=document.createElement('button');b.dataset.v=v;b.textContent=t;return b};const L=[mk('epk','📄 EPK-Etik Kurul'),mk('mak','✍ Makale Yazım'),mk('drg','📤 Dergiye Gönderme')];let p=a;for(const b of L){p.insertAdjacentElement('afterend',b);p=b}}}
 /* ---------- akıllı sıkışan sekme çubuğu: önce küçült, sığmazsa yalnız simge (etkin sekme yazılı kalır) ---------- */
 let FIT=0;function fit(){if(FIT)return;FIT=1;try{const n=$('#nav'),t=$('#top');if(!n||!t)return;n.querySelectorAll('button').forEach(b=>{if(!b.title)b.title=b.textContent.trim()});n.classList.remove('nv1','nv2');const ok=()=>n.offsetHeight<=50&&(()=>{const K=['h1','#nav','#anon'].map(q=>t.querySelector(q)).filter(c=>c&&c.offsetParent),R=t.getBoundingClientRect().right;return K.every(c=>c.getBoundingClientRect().right<=R+1)&&(()=>{const Y=K.map(c=>{const r=c.getBoundingClientRect();return r.top+r.height/2});return Y.length<2||Math.max(...Y)-Math.min(...Y)<=16})()})();if(!ok()){n.classList.add('nv1');if(!ok()){n.classList.remove('nv1');n.classList.add('nv2')}}}finally{FIT=0}}
-{let T=null;const sch=()=>{clearTimeout(T);T=setTimeout(fit,60)};window.addEventListener('resize',sch);const n=$('#nav');if(n){new MutationObserver(sch).observe(n,{childList:true,characterData:true,subtree:true});if(window.ResizeObserver)new ResizeObserver(sch).observe($('#top'))}fit();setTimeout(fit,500);setTimeout(fit,2500)}
+{let T=null;const sch=()=>{clearTimeout(T);T=setTimeout(fit,60)};window.addEventListener('resize',sch);const n=$('#nav');if(n){new MutationObserver(sch).observe(n,{childList:true});if(window.ResizeObserver){let w0=0;new ResizeObserver(en=>{const w=Math.round(en[0].contentRect.width);if(w!==w0){w0=w;sch()}}).observe($('#top'))}}fit();setTimeout(fit,500);setTimeout(fit,2500)}
 /* kayıtlı son sekme bu sekmelerden biriyse (sayfa yenilenince) geri aç */
 setTimeout(()=>{const v=LS.get('view');if(RENDER[v])view(v)},1200);
 window.mkTabs={get,upd,flush};
+})();
+</script>
+<script>
+/* SÜRÜM 16 · r78 — Kilitlenme/bloke önleme (Plan B…): hata kalkanı, görünüm kalkanı, bellek koruması, kapanışta kayıt, güvenli mod bildirimi, sağlık raporu */
+(function(){
+const H=window.__HK||{lag:0,skip:0,ran:0,safe:false,long:0,err:0};
+const log=(t,m,d)=>{try{if(typeof dg==='function')dg(t,m,d)}catch(e){}};
+/* Plan B — yakalanmayan Promise hataları sessizce günlüğe yazılır, uygulama kararsızlaşmaz */
+addEventListener('unhandledrejection',e=>{try{e.preventDefault();H.err++;const r=e.reason;log('hata','Promise: '+(r&&r.message||r),r&&r.stack||'')}catch(x){}});
+/* Plan C — görünüm kalkanı: bir sekme çizilirken hata olursa uygulama çökmez, güvenli sekmeye dönülür */
+{const _v=window.view;let busy=false;window.view=function(v){try{const r=_v.apply(this,arguments);if(r&&r.catch)r.catch(e=>{H.err++;log('hata','view('+v+'): '+(e&&e.message||e),e&&e.stack||'')});return r}catch(e){H.err++;log('hata','view('+v+'): '+(e&&e.message||e),e&&e.stack||'');try{toast('⚠ “'+v+'” sekmesi açılırken hata oldu, günlüğe yazıldı. Uygulama çalışmaya devam ediyor.')}catch(x){}
+  if(!busy&&v!=='hasta'){busy=true;setTimeout(()=>{busy=false},1500);try{_v('hasta')}catch(x){}}}}}
+/* Plan D — kapanış/gizlenmede bekleyen kayıtları hemen yaz */
+const flush=()=>{try{if(window.mkTabs)mkTabs.flush()}catch(e){}try{if(typeof saveAll==='function')saveAll(true)}catch(e){}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+addEventListener('pagehide',flush);
+/* Plan E — bellek koruması: yığın %72'yi geçerse yeniden kurulabilir önbellekler boşaltılır */
+let lastDrop=0;setInterval(()=>{try{const m=performance.memory;if(!m)return;const r=m.usedJSHeapSize/m.jsHeapSizeLimit;H.mem=Math.round(r*100);
+ if(r>.72&&Date.now()-lastDrop>60000){lastDrop=Date.now();if(window.__kwDrop)__kwDrop();try{if(typeof STR0!=='undefined'&&STR0&&STR0.clear)STR0.clear()}catch(e){}log('uyarı','Bellek %'+H.mem+' — önbellekler boşaltıldı');try{toast('⚠ Bellek dolmak üzere (%'+H.mem+'). Önbellekler boşaltıldı; sekme kapanmadan önce yedek almanız önerilir.')}catch(e){}}}catch(e){}},10000);
+/* Plan F — uzun görev günlüğü (>600 ms): hangi anda ne kadar takıldığı kaydedilir */
+try{new PerformanceObserver(l=>{for(const e of l.getEntries()){if(e.duration>600){H.long++;log('uyarı','Uzun görev '+Math.round(e.duration)+' ms')}}}).observe({entryTypes:['longtask']})}catch(e){}
+/* Plan G — çökme sonrası güvenli mod bildirimi */
+if(H.safe)setTimeout(()=>{try{toast('🛡 Önceki oturum beklenmedik kapanmıştı — güvenli modda açıldım: arka plan işleri 20 sn sonra başlıyor.')}catch(e){}},1500);
+/* Plan H — uykuya/ağa dönüşte tek seferlik yeniden hizalama (gecikmiş zamanlayıcı yığılması önlenir) */
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){H.lag=0}});
+/* Plan I — sağlık raporu: konsoldan herkulSaglik() */
+window.herkulSaglik=()=>({guvenliMod:H.safe,cokmeSayisi:+localStorage.getItem('hk_crash')||0,atlananTur:H.skip,calisanTur:H.ran,gecikmeMs:Math.round(H.lag),uzunGorev:H.long,hata:H.err,bellekYuzde:H.mem||null});
 })();
 </script>
 </body>
