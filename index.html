@@ -8437,5 +8437,29 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){H.lag=0}}
 window.herkulSaglik=()=>({guvenliMod:H.safe,cokmeSayisi:+localStorage.getItem('hk_crash')||0,atlananTur:H.skip,calisanTur:H.ran,gecikmeMs:Math.round(H.lag),uzunGorev:H.long,hata:H.err,bellekYuzde:H.mem||null});
 })();
 </script>
+<script>
+/* SÜRÜM 16 · r79 — "Out of Memory" (Hay aksi!) önlemi: PDF havuzu eş zamanlı motor sayısı bellek dostu, bellek nöbetçisi, önleyici tazeleme, çökme kaydı */
+(function(){
+const H=window.__HK||{};const log=(t,m)=>{try{dg(t,m)}catch(e){}};
+/* 1) Varsayılan eş zamanlı PDF motoru en çok 3 (eskiden 7'ye kadar; her motor + ön okuma tamponları GB'lara çıkıyordu). Kullanıcı ayarı korunur ama baskı varken 1'e iner. */
+try{poolK=()=>{const v=+(LS.get('poolK')||0);const base=v>0?Math.min(v,16):Math.max(1,Math.min(3,(typeof HC!=='undefined'?HC:2)-1));return (H.mem>50||H.press>0)?1:base}}catch(e){}
+/* 2) Çökme kaydı: son 60 ölçüm localStorage'ta (sayfa çökerse bir sonraki açılışta okunur) */
+const RING=(()=>{try{return JSON.parse(localStorage.getItem('hk_memlog')||'[]')}catch(e){return[]}})();
+window.__hkPrev=RING.slice();            // önceki oturumun son kayıtları → herkulSaglik().oncekiOturum
+let press=0,hi=0,t0=Date.now(),n=0;
+const busyNow=()=>{try{return !!(BUSY||(window.POOL&&POOL.scanning)||(typeof JOBRUN!=='undefined'&&JOBRUN)||(typeof IMPJOB!=='undefined'&&IMPJOB))}catch(e){return false}};
+const scanning=()=>{try{return !!((window.POOL&&POOL.scanning)||(typeof IMPJOB!=='undefined'&&IMPJOB))}catch(e){return false}};
+setInterval(()=>{try{const m=performance.memory;if(!m)return;const r=m.usedJSHeapSize/m.jsHeapSizeLimit*100;H.mem=Math.round(r);n++;
+ if(n%4===0){const pr=window.POOL&&POOL.prog;RING.push([Math.round((Date.now()-t0)/1000),Math.round(m.usedJSHeapSize/1048576),busyNow()?1:0,pr&&pr.i||0,pr&&pr.n||0]);while(RING.length>60)RING.shift();try{localStorage.setItem('hk_memlog',JSON.stringify(RING))}catch(e){}}
+ if(r>50){hi++;H.press=press=1;
+  if(hi===2){try{PREREAD.clear()}catch(e){}try{IMPC.clear()}catch(e){}try{LITE.clear()}catch(e){}try{if(window.__kwDrop)__kwDrop()}catch(e){}try{window.__foldClear&&__foldClear();window.__sentsClear&&__sentsClear()}catch(e){}log('uyarı','Bellek %'+Math.round(r)+' — önbellekler boşaltıldı, PDF motoru 1\'e indirildi')}
+  if(r>62&&hi>=4&&scanning()){hi=0;log('uyarı','Bellek %'+Math.round(r)+' — çökmeden önce tazeleniyor');wdReload('bellek %'+Math.round(r)+' (Out of Memory önlemi)')}}
+ else{hi=0;H.press=press=0}
+ /* önleyici tazeleme: uzun süren tarama/içe aktarma 25 dk'yı geçince temiz sayfayla kaldığı yerden sürer */
+ if(Date.now()-t0>25*60e3&&scanning()){t0=Date.now()-24*60e3;wdReload('önleyici bellek temizliği (25 dk)')}
+}catch(e){}},3000);
+const _s=window.herkulSaglik;window.herkulSaglik=()=>Object.assign(_s?_s():{},{oncekiOturum:(window.__hkPrev||[]).slice(-12).map(x=>x[0]+'sn '+x[1]+'MB '+(x[2]?'meşgul ':'')+(x[4]?x[3]+'/'+x[4]:''))});
+})();
+</script>
 </body>
 </html>
