@@ -4109,10 +4109,19 @@ async function ybjIndex(root){YBJDIR=null;try{YBJDIR=await root.getDirectoryHand
 const ybjUnpack=j=>(j.pages||[]).map(P=>P.map(a=>a[4]?{str:a[0],x:a[1],y:a[2],w:a[3],ocr:1}:{str:a[0],x:a[1],y:a[2],w:a[3]}));
 async function ybjRead(name){try{const f=await (await YBJDIR.getFileHandle(name)).getFile();const j=JSON.parse(await f.text());if(j.fmt!=='ybj1')throw new Error('biçim');return{ok:true,pages:ybjUnpack(j)}}catch(e){return{ok:false,why:'hazır veri okunamadı'}}}
 // İçe Aktar: seçilen .ybj dosyaları kaynak PDF/TXT gibi işlenir (aynı dosya kimliği → mükerrer kayıt oluşmaz); aynı seçimde kaynak PDF de varsa PDF okunmaz
-{const _impY=window.importFiles;window.importFiles=async function(list,opt={}){const L=[...list];const Y=L.filter(f=>/\.ybj$/i.test(f.name));if(!Y.length)return _impY(list,opt);
- const prox=[];for(const f of Y){try{const j=JSON.parse(await f.text());if(j.fmt!=='ybj1'||!j.src)continue;const px=new File([''],j.src.name,{type:j.kind==='txt'?'text/plain':'application/pdf',lastModified:j.src.lm});
-  const base=(f.webkitRelativePath||'').split('/')[0];try{Object.defineProperty(px,'size',{value:j.src.size});Object.defineProperty(px,'webkitRelativePath',{value:(base?base+'/':'')+j.src.rel})}catch(e){}PREREAD.set(px,Promise.resolve(ybjUnpack(j)));if(j.pat&&j.pat.id){const pp=px.webkitRelativePath||px.name;TXTF.set(pp,j.pat.id);if(j.pat.ad)TXTN.set(pp,j.pat.ad)}prox.push(px)}catch(e){console.warn('ybj',f.name,e)}}
- const key=f=>f.name+'|'+f.size;const have=new Set(prox.map(key));const rest=L.filter(f=>!/\.(ybj|json)$/i.test(f.name)&&!have.has(key(f)));return _impY([...rest,...prox],opt)}}
+// r81 — bellek güvenli: .ybj'ler en çok 20 dosya / ~24 MB'lık partiler hâlinde açılır; bir parti bitmeden sonraki açılmaz,
+// bitince o partinin ön okuma kayıtları (PREREAD) silinir → binlerce hazır veri de belleği doldurmaz
+{const _impY=window.importFiles;const YB_N=20,YB_B=24e6;
+ const ybProx=async(Y,have)=>{const prox=[];for(const f of Y){try{const j=JSON.parse(await f.text());if(j.fmt!=='ybj1'||!j.src)continue;const px=new File([''],j.src.name,{type:j.kind==='txt'?'text/plain':'application/pdf',lastModified:j.src.lm});
+  const base=(f.webkitRelativePath||'').split('/')[0];try{Object.defineProperty(px,'size',{value:j.src.size});Object.defineProperty(px,'webkitRelativePath',{value:(base?base+'/':'')+j.src.rel})}catch(e){}PREREAD.set(px,Promise.resolve(ybjUnpack(j)));if(j.pat&&j.pat.id){const pp=px.webkitRelativePath||px.name;TXTF.set(pp,j.pat.id);if(j.pat.ad)TXTN.set(pp,j.pat.ad)}prox.push(px);have.add(px.name+'|'+px.size)}catch(e){console.warn('ybj',f.name,e)}}return prox};
+ window.importFiles=async function(list,opt={}){const L=[...list];const Y=L.filter(f=>/\.ybj$/i.test(f.name));if(!Y.length)return _impY(list,opt);
+ const rest=L.filter(f=>!/\.(ybj|json)$/i.test(f.name)),G=[],have=new Set();let g=[],b=0;
+ for(const f of Y){if(g.length&&(g.length>=YB_N||b+f.size>YB_B)){G.push(g);g=[];b=0}g.push(f);b+=f.size}if(g.length)G.push(g);
+ let r;for(let i=0;i<G.length;i++){const last=i===G.length-1;
+  if(i){await sleep(0);for(let w=0;BUSY&&w<1200;w++)await sleep(500);try{const m=performance.memory;for(let w=0;m&&w<40&&m.usedJSHeapSize>0.55*m.jsHeapSizeLimit;w++)await sleep(1500)}catch(e){}}
+  const prox=await ybProx(G[i],have);const part=last?[...rest.filter(f=>!have.has(f.name+'|'+f.size)),...prox]:prox;if(!part.length)continue;
+  try{r=await _impY(part,opt)}finally{prox.forEach(p=>PREREAD.delete(p))}}
+ return r}}
 
 </script>
 <script>
@@ -8472,39 +8481,66 @@ Y52_STUDIES.forEach(s=>{if(!STUDIES.find(x=>x.id===s.id))STUDIES.push(s)});
 <script>
 // =====================================================================
 // SÜRÜM 16 (ek) — Ön İşleyici "⚡ Hızlı aktarım" JSON paketleri (herkul-paket1)
-// Paket satır satır okunur (büyük dosyada da sayfa donmaz), her kayıt hazır veri (.ybj) olarak
-// içe aktarım zincirine verilir → PDF yeniden okunmaz, aynı dosya iki kez kaydedilmez.
-// Birden fazla paket birlikte bırakılabilir; aynı kayıt birden çok pakette varsa bir kez alınır.
+// r81 — BELLEK GÜVENLİ: paket akış hâlinde satır satır okunur ve kayıtlar küçük partiler hâlinde
+// (en çok 20 kayıt / ~24 MB) içe aktarılır; bir parti bitmeden sonraki okunmaz. Bellekte hiçbir zaman
+// paketin tamamı tutulmaz (önceden yüzlerce MB'lık paket tek seferde açılıp "Out of Memory" ile çöküyordu).
+// • daha önce işlenmiş kayıtlar (aynı dosya adı+boyut) satırı açmadan atlanır
+// • _birlestirildi/ arşivindeki eski paketler atlanır (içerikleri zaten yeni tarihli pakette)
+// • bellek yükselirse partiler arasında beklenir (çöp toplayıcıya zaman tanınır)
 // İçe Aktar alanına, dosya seçiciye ya da sayfanın herhangi bir yerine bırakılabilir.
 // =====================================================================
 (()=>{
-const PK='herkul-paket1';
-const pause=()=>new Promise(r=>setTimeout(r,0));
+const PK='herkul-paket1',B_N=20,B_BYTES=24e6;
+const pause=ms=>new Promise(r=>setTimeout(r,ms||0));
+const memHi=()=>{try{const m=performance.memory;return!!(m&&m.jsHeapSizeLimit&&m.usedJSHeapSize>0.55*m.jsHeapSizeLimit)}catch(e){return false}};
+async function breathe(){await pause(0);for(let i=0;i<40&&memHi();i++)await pause(1500)}
 async function hpKind(f){try{const h=await f.slice(0,400).text();if(h.includes('"'+PK+'"'))return 'paket';if(/^\s*\{\s*"fmt"\s*:\s*"ybj1"/.test(h))return 'ybj';}catch(e){}return ''}
-async function hpExpand(f,out,seen){let n=0,k=0,bad=0;const nm=s=>String(s||'kayit').replace(/[\\/:*?"<>|]+/g,'__').slice(-150);
- const take=l=>{l=l.trim();if(!l.startsWith('{"fmt":"ybj1"'))return;if(l.endsWith(','))l=l.slice(0,-1);
-  let s;try{const j=JSON.parse(l);if(!j.src)return;s=j.src;const key=s.rel+'|'+s.size+'|'+(j.pat&&j.pat.id||'');if(seen.has(key))return;seen.add(key)}catch(e){bad++;return}
-  out.push(new File([l],nm(s.rel)+'.ybj',{type:'application/json',lastModified:s.lm||Date.now()}));n++};
- const rd=f.stream().pipeThrough(new TextDecoderStream()).getReader();let buf='';
- for(;;){const {value,done}=await rd.read();if(done)break;buf+=value;let i;while((i=buf.indexOf('\n'))>=0){take(buf.slice(0,i));buf=buf.slice(i+1);if(++k%40===0)await pause()}
-  if(k%400===0)try{toast(`📦 ${f.name}: ${n} kayıt okundu…`)}catch(e){}}
- take(buf);return{n,bad}}
+const pPath=f=>f.webkitRelativePath||f._path||f.name||'';
+const nm=s=>String(s||'kayit').replace(/[\\/:*?"<>|]+/g,'__').slice(-150);
+// satırın yalnız başlığını (src, pat…) okur — sayfa verisini (pages) açmaz
+function head(l){const i=l.indexOf(',"pages":');try{return JSON.parse(i>0?l.slice(0,i)+'}':l)}catch(e){return null}}
+// paketi akışla oku; her kayıt için onRec(File) çağrılır (await edilir → okuma, işleme yetişene kadar bekler)
+async function hpStream(f,onRec,ctx){let n=0,k=0,bad=0,skip=0;
+ const take=async l=>{l=l.trim();if(!l.startsWith('{"fmt":"ybj1"'))return;if(l.endsWith(','))l=l.slice(0,-1);
+  const j=head(l);if(!j||!j.src){bad++;return}const s=j.src;const key=s.rel+'|'+s.size+'|'+(j.pat&&j.pat.id||'');if(ctx.seen.has(key))return;ctx.seen.add(key);
+  if(ctx.KF&&ctx.KF.has((s.name||String(s.rel||'').split('/').pop())+'|'+s.size)){skip++;return}
+  n++;await onRec(new File([l],nm(s.rel)+'.ybj',{type:'application/json',lastModified:s.lm||Date.now()}))};
+ const rd=f.stream().pipeThrough(new TextDecoderStream()).getReader();let buf='',from=0;
+ try{for(;;){const {value,done}=await rd.read();if(done)break;from=buf.length;buf+=value;let i;
+  while((i=buf.indexOf('\n',from))>=0){const l=buf.slice(0,i);buf=buf.slice(i+1);from=0;await take(l);if(++k%40===0)await pause()}
+  if(k&&k%400===0&&!ctx.quiet)try{toast(`📦 ${f.name}: ${ctx.tot+n} kayıt sırada…`)}catch(e){}}
+ await take(buf);buf=''}finally{try{rd.releaseLock()}catch(e){}}
+ return{n,bad,skip}}
 const _imf=window.importFiles;
 window.importFiles=async function(list,opt={}){const A=[...(list||[])];const J=A.filter(f=>f&&/\.json$/i.test(f.name||''));if(!J.length)return _imf.call(this,list,opt);
- const P=[],Y=[];for(const f of J){const k=await hpKind(f);if(k==='paket')P.push(f);else if(k==='ybj')Y.push(f)}
- if(!P.length&&!Y.length)return _imf.call(this,list,opt);
- const rest=A.filter(f=>!P.includes(f)&&!Y.includes(f)),vf=[],seen=new Set();let bad=0;
- for(let i=0;i<P.length;i++){if(!opt.quiet)toast(`📦 Ön İşleyici paketi ${i+1}/${P.length} okunuyor: ${P[i].name}`);try{const r=await hpExpand(P[i],vf,seen);bad+=r.bad}catch(e){console.warn('paket',P[i].name,e);bad++}}
- for(const f of Y){try{const j=JSON.parse(await f.text());vf.push(new File([JSON.stringify(j)],f.name.replace(/\.json$/i,'')+'.ybj',{lastModified:f.lastModified}))}catch(e){bad++}}
- if(!opt.quiet)toast(`📦 ${vf.length} hazır kayıt içe aktarılıyor${P.length>1?` (${P.length} paket birleştirildi)`:''}${bad?` · ${bad} bozuk satır atlandı`:''}…`);
- try{wdLog&&wdLog(`Ön İşleyici JSON paketi: ${P.length} paket, ${vf.length} kayıt`)}catch(e){}
- const L=[...rest,...vf];if(!L.length)return;return _imf.call(this,L,opt)};
+ const P=[],Y=[];let old=0;for(const f of J){const k=await hpKind(f);if(k==='paket'){if(/(^|\/)_birlestirildi\//.test(pPath(f))){old++;continue}P.push(f)}else if(k==='ybj')Y.push(f)}
+ if(!P.length&&!Y.length){const R=A.filter(f=>!/(^|\/)_birlestirildi\//.test(pPath(f))||!/\.json$/i.test(f.name||''));return R.length?_imf.call(this,R,opt):undefined}
+ const rest=A.filter(f=>!J.includes(f)||(!P.includes(f)&&!Y.includes(f)&&!/(^|\/)_birlestirildi\//.test(pPath(f))));
+ const force=!!opt.force,skipOn=!force&&($('#oskip')||{checked:true}).checked!==false;
+ // en yeni paket önce (aynı kayıt birden çok pakette varsa en yenisi alınır)
+ const P2=[...P].sort((a,b)=>(b.lastModified||0)-(a.lastModified||0));
+ let KF=null;if(skipOn&&(P2.length||Y.length))try{KF=await knownFids()}catch(e){KF=null}
+ const ctx={seen:new Set(),KF,quiet:!!opt.quiet,tot:0};let bad=0,skip=0,r,batch=[],bb=0,parts=0;
+ const sub=Object.assign({},opt,{stay:true});
+ const flush=async()=>{if(!batch.length)return;const L=batch;batch=[];bb=0;await breathe();
+  if(typeof BUSY!=='undefined'){for(let w=0;BUSY&&w<1200;w++)await pause(500)}
+  parts++;try{r=await _imf.call(this,L,sub)}catch(e){console.warn('paket partisi',e)}};
+ const onRec=async f=>{batch.push(f);bb+=f.size;ctx.tot++;if(batch.length>=B_N||bb>=B_BYTES)await flush()};
+ if(rest.length){try{r=await _imf.call(this,rest,sub)}catch(e){console.warn(e)}}
+ for(let i=0;i<P2.length;i++){if(!opt.quiet)toast(`📦 Ön İşleyici paketi ${i+1}/${P2.length} okunuyor: ${P2[i].name} (parça parça içe aktarılır)`);
+  try{const x=await hpStream(P2[i],onRec,ctx);bad+=x.bad;skip+=x.skip;await flush()}catch(e){console.warn('paket',P2[i].name,e);bad++}}
+ for(const f of Y){try{const j=JSON.parse(await f.text());await onRec(new File([JSON.stringify(j)],f.name.replace(/\.json$/i,'')+'.ybj',{lastModified:f.lastModified}))}catch(e){bad++}}
+ await flush();
+ const msg=`📦 Ön İşleyici JSON: ${P2.length} paket · ${ctx.tot} kayıt ${parts} partide içe aktarıldı${skip?` · önceden işlenmiş ${skip} kayıt atlandı`:''}${old?` · arşivdeki (_birlestirildi) ${old} eski paket atlandı`:''}${bad?` · ${bad} bozuk satır`:''}`;
+ if(!opt.quiet)try{toast(msg)}catch(e){}try{wdLog&&wdLog(msg)}catch(e){}
+ if(!opt.stay)try{setTimeout(()=>autoMerge(false),1500)}catch(e){}
+ return r};
 // sayfanın herhangi bir yerine bırakılan paket(ler)
 window.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault()});
 window.addEventListener('drop',async e=>{if(e.defaultPrevented||!e.dataTransfer)return;const F=[...e.dataTransfer.files];if(!F.length||!F.every(f=>/\.json$/i.test(f.name)))return;e.preventDefault();
  const P=[];for(const f of F)if(await hpKind(f))P.push(f);if(!P.length){try{toast('Bu JSON bir Ön İşleyici paketi değil — yedek için Veri İşlemleri › Yedekten geri yükle\'yi kullanın.')}catch(x){}return}
  if(typeof BUSY!=='undefined'&&BUSY){try{toast('⏳ Önceki içe aktarım bitince paket alınacak…')}catch(x){}while(BUSY)await new Promise(r=>setTimeout(r,800))}
- window.importFiles(P)});
+ window.importFiles(P,{force:false})});
 })();
 </script>
 </body>
