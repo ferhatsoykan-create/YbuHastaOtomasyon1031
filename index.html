@@ -4039,7 +4039,7 @@ poolCardHTML=function(){const fq={0:'♾ Sürekli (bitince yeniden)',1:'Saatlik'
  const cur=pr&&pr.cur?[...pr.cur.entries()].map(([p,t])=>`<div class="sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⚙ ${esc(p.split('/').pop())} <span class="muted">${Math.round((Date.now()-t)/1000)} sn</span></div>`).join(''):'';
  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📁 PDF havuzu</b>${POOL.name?`<span><b>${esc(POOL.name)}</b> · ${POOL.n} dosya · son tarama ${POOL.last?new Date(POOL.last).toLocaleString('tr').slice(0,16):'—'}</span>`:'<span class="muted">Seçilmedi — epikriz / e-Dosya / EKG PDF\'lerinin biriktiği klasörü seçin</span>'}
  <span class="sp"></span>${POOL.need?'<button class="btn s" data-pool="perm">🔓 Havuz erişimini yenile</button>':''}<button class="btn s g" data-pool="pick">${POOL.name?'Klasörü değiştir':'📁 Havuz klasörü seç'}</button>
- ${POOL.name?(POOL.scanning?`<button class="btn s r" data-pool="stop">⏸ Durdur</button>`:`<button class="btn s" data-pool="scan" title="Havuzu şimdi, tam hızda ve eş zamanlı motorlarla işle">▶ Çalıştır</button>`)+`<label class="sm" title="Aynı anda kaç PDF okunacağı (işlemci çekirdeği: ${HC})">Motor <select data-pool="k"><option value="0"${!(+LS.get('poolK'))?' selected':''}>Otomatik (${Math.max(1,Math.min(8,HC-1))})</option>${Array.from({length:Math.min(16,Math.max(HC,4))},(_,i)=>i+1).map(i=>`<option value="${i}"${+LS.get('poolK')===i?' selected':''}>${i}</option>`).join('')}</select></label><select data-pool="fq" title="Otomatik tarama sıklığı">${Object.entries(fq).map(([k,l])=>`<option value="${k}"${+k===POOL.freq?' selected':''}>${l}</option>`).join('')}</select>`:''}
+ ${POOL.name?(POOL.scanning?`<button class="btn s r" data-pool="stop">⏸ Durdur</button>`:`<button class="btn s" data-pool="scan" title="Havuzu şimdi, tam hızda ve eş zamanlı motorlarla işle">▶ Çalıştır</button>`)+`<label class="sm" title="Aynı anda kaç PDF okunacağı (işlemci çekirdeği: ${HC})">Motor <select data-pool="k"><option value="0"${!(+LS.get('poolK'))?' selected':''}>Vitese göre (${window.VZ?VZ().pool:Math.max(1,Math.min(8,HC-1))})</option>${Array.from({length:Math.min(window.VZ?VZ().poolMax:16,Math.max(HC,4))},(_,i)=>i+1).map(i=>`<option value="${i}"${+LS.get('poolK')===i?' selected':''}>${i}</option>`).join('')}</select></label><select data-pool="fq" title="Otomatik tarama sıklığı">${Object.entries(fq).map(([k,l])=>`<option value="${k}"${+k===POOL.freq?' selected':''}>${l}</option>`).join('')}</select>`:''}
  ${nS?`<button class="btn s g" data-pool="sk" title="Atlanan / takılan dosyalar">⚠ Takılan ${nS}${nF?` (${nF} okunamadı)`:''}</button>`:''}</div>
  ${pr&&pr.n?`<div style="margin-top:6px"><div class="sm"><b>${pr.ph===2?'2. tur — takılan / ağır dosyalar yeniden deneniyor':'1. tur'}</b> · ${pr.i}/${pr.n} · ${POOL.k} motor eş zamanlı</div><div style="height:6px;background:#e2e8f0;border-radius:3px;margin:3px 0"><div style="height:6px;width:${Math.round(100*pr.i/pr.n)}%;background:var(--pri);border-radius:3px"></div></div>${cur}</div>`:pr&&pr.msg?`<div class="sm" style="margin-top:6px">⏳ ${esc(pr.msg)}</div>`:''}
  <div class="sm muted" style="margin-top:4px">${esc(POOL.msg||'')} ▶ Çalıştır: tam hızda, işlemci sayısına göre birden fazla motorla eş zamanlı okur. Uzun süren (takılan) dosya atlanır, kalanlarla devam edilir; tüm dosyalar bitince takılanlar daha uzun süre tanınarak yeniden denenir. Her dosya işlendikçe kaydedilir — kapatılıp açılırsa kaldığı yerden sürer. Otomatik (zamanlanmış) taramalar işlemciyi yormamak için daha az motorla ve yavaş çalışır.</div>`};
@@ -4111,14 +4111,14 @@ async function ybjRead(name){try{const f=await (await YBJDIR.getFileHandle(name)
 // İçe Aktar: seçilen .ybj dosyaları kaynak PDF/TXT gibi işlenir (aynı dosya kimliği → mükerrer kayıt oluşmaz); aynı seçimde kaynak PDF de varsa PDF okunmaz
 // r81 — bellek güvenli: .ybj'ler en çok 20 dosya / ~24 MB'lık partiler hâlinde açılır; bir parti bitmeden sonraki açılmaz,
 // bitince o partinin ön okuma kayıtları (PREREAD) silinir → binlerce hazır veri de belleği doldurmaz
-{const _impY=window.importFiles;const YB_N=20,YB_B=24e6;
+{const _impY=window.importFiles;let YB_N=20,YB_B=24e6;
  const ybProx=async(Y,have)=>{const prox=[];for(const f of Y){try{const j=JSON.parse(await f.text());if(j.fmt!=='ybj1'||!j.src)continue;const px=new File([''],j.src.name,{type:j.kind==='txt'?'text/plain':'application/pdf',lastModified:j.src.lm});
   const base=(f.webkitRelativePath||'').split('/')[0];try{Object.defineProperty(px,'size',{value:j.src.size});Object.defineProperty(px,'webkitRelativePath',{value:(base?base+'/':'')+j.src.rel})}catch(e){}PREREAD.set(px,Promise.resolve(ybjUnpack(j)));if(j.pat&&j.pat.id){const pp=px.webkitRelativePath||px.name;TXTF.set(pp,j.pat.id);if(j.pat.ad)TXTN.set(pp,j.pat.ad)}prox.push(px);have.add(px.name+'|'+px.size)}catch(e){console.warn('ybj',f.name,e)}}return prox};
- window.importFiles=async function(list,opt={}){const L=[...list];const Y=L.filter(f=>/\.ybj$/i.test(f.name));if(!Y.length)return _impY(list,opt);
+ window.importFiles=async function(list,opt={}){if(window.VZ){const v=VZ();YB_N=v.batchN;YB_B=v.batchB}const L=[...list];const Y=L.filter(f=>/\.ybj$/i.test(f.name));if(!Y.length)return _impY(list,opt);
  const rest=L.filter(f=>!/\.(ybj|json)$/i.test(f.name)),G=[],have=new Set();let g=[],b=0;
  for(const f of Y){if(g.length&&(g.length>=YB_N||b+f.size>YB_B)){G.push(g);g=[];b=0}g.push(f);b+=f.size}if(g.length)G.push(g);
  let r;for(let i=0;i<G.length;i++){const last=i===G.length-1;
-  if(i){await sleep(0);for(let w=0;BUSY&&w<1200;w++)await sleep(500);try{const m=performance.memory;for(let w=0;m&&w<40&&m.usedJSHeapSize>0.55*m.jsHeapSizeLimit;w++)await sleep(1500)}catch(e){}}
+  if(i){await sleep(0);for(let w=0;BUSY&&w<1200;w++)await sleep(500);try{const m=performance.memory;for(let w=0;m&&w<40&&m.usedJSHeapSize>(window.VZ?VZ().heapWait:0.55)*m.jsHeapSizeLimit;w++)await sleep(1500)}catch(e){}}
   const prox=await ybProx(G[i],have);const part=last?[...rest.filter(f=>!have.has(f.name+'|'+f.size)),...prox]:prox;if(!part.length)continue;
   try{r=await _impY(part,opt)}finally{prox.forEach(p=>PREREAD.delete(p))}}
  return r}}
@@ -6792,7 +6792,7 @@ async function dgDiag(){dgToggle(true);dg('işlem','🩺 Tanılama başlatıldı
  DGLAST=o.join('\n');dg(bad?'uyarı':'işlem','🩺 Tanılama bitti: '+(bad?bad+' klasörde sorun bulundu — ayrıntı ve öneri raporda':'klasörlerde sorun yok'),DGLAST);return DGLAST}
 async function dgReport(){if(!DGLAST)await dgDiag();const ops=DG.L.slice(0,120).map(e=>`${e.t} [${e.type}${e.n>1?' ×'+e.n:''}] ${e.msg}${e.hint?' | öneri: '+e.hint:''}${e.det&&e.type==='hata'?'\n      '+e.det.split('\n').slice(0,4).join('\n      '):''}`);
  return dgMask(`${DGAPP} — İŞLEM VE HATA RAPORU\n${'='.repeat(60)}\n${DGLAST}\n\nSON İŞLEMLER / HATALAR\n${ops.join('\n')}\n\n(Not: dosya adları ve 6+ haneli numaralar KVKK gereği maskelendi.)`)}
-setTimeout(dgUi,300);
+setTimeout(()=>dgUi(),300); // r85: sonradan eklenen dgUi sarmalayıcıları da çalışsın
 
 let DGHANDLES=async()=>[['PDF havuzu',POOL.h,false],['Arşiv kayıt klasörü (YB_Otomasyon_Kayit)',SV.dir,['_hazir','cfg']]];
 let DGSTATE=async()=>[`arşivdeki hasta: ${META.size} · meşgul: ${BUSY?'evet':'hayır'} · havuz taraması: ${POOL.scanning?'sürüyor':'beklemede'}`,`havuz durumu: ${POOL.msg||'—'}`,`kayıt: ${SV.dir?SV.dir.name:'seçilmedi'}${SV.err?' · SON KAYIT HATASI: '+SV.err:''}${SV.last?' · son kayıt '+new Date(SV.last).toLocaleTimeString('tr-TR'):''} · bekleyen değişiklik: ${typeof svDirtyN==='function'?svDirtyN():'?'}`,`sürüm: ${typeof APP_VER!=='undefined'?APP_VER:''}`];
@@ -7887,7 +7887,7 @@ document.addEventListener('click',e=>{const bt=e.target.closest('#czbar [data-cz
 {const RC=new Map();
  stHit=function(T,re){let r=RC.get(re.source);if(!r){r=new RegExp(re.source,'g');RC.set(re.source,r)}r.lastIndex=0;let m,i=0;while((m=r.exec(T))&&i++<40){if(m[0]===''){r.lastIndex++;continue}const aft=T.slice(m.index+m[0].length,m.index+m[0].length+30);if(!STXN.test(aft)&&!/(öykü|geçmiş)[^.]{0,8}$/.test(T.slice(Math.max(0,m.index-12),m.index)))return true}return false}}
 // (A3) bellek bekçisi: sınır, tarayıcının üst sınırına değil bilgisayarın belleğine göre; aşılınca önbellekler boşaltılır, arka plan işleri yavaşlatılır
-{const lim=()=>{const m=performance.memory;if(!m)return 0;return Math.min(0.75*m.jsHeapSizeLimit,Math.max(700,(typeof DEVMEM!=='undefined'?DEVMEM:4)*220)*1048576)};
+{const lim=()=>{const m=performance.memory;if(!m)return 0;return Math.min(0.75*m.jsHeapSizeLimit,(window.VZ?VZ().memMB:Math.max(700,(typeof DEVMEM!=='undefined'?DEVMEM:4)*220))*1048576)};
  let hot=0,last=0;window.__memHot=false;
  const drop=()=>{try{window.__foldClear()}catch(e){}try{window.__sentsClear()}catch(e){}try{PREREAD.clear()}catch(e){}try{IMPC.clear()}catch(e){}try{LITE.clear()}catch(e){}try{DRS.rows=null}catch(e){}};
  window.__memDrop=drop;
@@ -8207,6 +8207,45 @@ try{dgUi()}catch(e){}
 </script>
 <script>
 // =====================================================================
+// r85 — 🧰 İşlem ve hata kutusu: belirgin AÇ / KAPAT düğmesi + tamamen GİZLE (✕).
+//   Gizlenince sağ altta küçük "🧰" düğmesi kalır (yeni hata varsa kırmızı sayı gösterir); tıklayınca kutu geri gelir.
+//   Gizli/görünür tercihi tarayıcıda hatırlanır.
+// =====================================================================
+{const KEY='herkul_dg_gizli';let gizli=false;try{gizli=localStorage.getItem(KEY)==='1'}catch(e){}
+ const kaydet=()=>{try{localStorage.setItem(KEY,gizli?'1':'0')}catch(e){}};
+ {const st=document.createElement('style');st.id='dg85css';st.textContent=`
+#dgbox .dg85btn{flex:0 0 auto;border:1px solid #475569;border-radius:5px;background:#1e293b;color:#e2e8f0;font:600 11px system-ui,Segoe UI,Arial;height:18px;line-height:16px;padding:0 8px;margin:0;cursor:pointer}
+#dgbox .dg85btn:hover{background:#334155;color:#fff}
+#dgbox .dg85x{padding:0 6px}
+#dgbox.dg85gizli{display:none!important}
+#dg85fab{position:fixed;right:10px;bottom:10px;z-index:3500;border:0;border-radius:16px;background:#0f172a;color:#e2e8f0;font:600 12px system-ui,Segoe UI,Arial;padding:6px 11px;box-shadow:0 2px 10px rgba(0,0,0,.28);cursor:pointer;opacity:.85}
+#dg85fab:hover{opacity:1}
+#dg85fab b{background:#b42318;color:#fff;border-radius:8px;padding:0 6px;margin-left:6px}
+@media(max-width:620px){#dgbox .dg85btn{padding:0 5px}}
+@media print{#dg85fab{display:none!important}}`;(document.head||document.documentElement).appendChild(st)}
+ window.dgGizle=()=>{gizli=true;kaydet();DG.user=false;DG.open=false;dgUi()};
+ window.dgGoster=()=>{gizli=false;kaydet();dgUi()};
+ const _u=dgUi;dgUi=function(){
+  _u();const b=document.getElementById('dgbox');if(!b)return;
+  b.classList.toggle('dg85gizli',gizli);let f=document.getElementById('dg85fab');
+  if(gizli){
+   if(!f&&document.body){f=document.createElement('button');f.id='dg85fab';f.type='button';f.onclick=()=>dgGoster();document.body.appendChild(f)}
+   if(f){const y=DG.err-(DG.seenErr||0);f.innerHTML='🧰 İşlem ve hata kutusu'+(y>0?`<b>${y}</b>`:'');f.title='İşlem ve hata kutusunu yeniden göster'}
+   document.body.style.paddingBottom='0px';return}
+  if(f)f.remove();
+  const hd=b.querySelector('#dghd');if(!hd)return;
+  const ok=hd.lastElementChild;if(ok&&ok.tagName==='SPAN'&&/^[▲▼]$/.test(ok.textContent.trim()))ok.remove();
+  const ac=document.createElement('button');ac.type='button';ac.className='dg85btn';ac.textContent=DG.open?'▼ Kapat':'▲ Aç';ac.title=DG.open?'Kutuyu küçült (Esc)':'Kayıtları göster';
+  ac.onclick=e=>{e.stopPropagation();dgToggle()};
+  const x=document.createElement('button');x.type='button';x.className='dg85btn dg85x';x.textContent='✕';x.title='Kutuyu tamamen gizle (sağ altta küçük 🧰 düğmesi kalır)';
+  x.onclick=e=>{e.stopPropagation();dgGizle()};
+  hd.appendChild(ac);hd.appendChild(x)}
+ // kullanıcı kutuyu açmak isterse (ör. Tanılama) gizli olsa da görünür olsun
+ {const _t=dgToggle;dgToggle=function(v){const o=v==null?!DG.open:!!v;if(o&&gizli){gizli=false;kaydet()}return _t(v)}}
+ try{dgUi()}catch(e){}}
+</script>
+<script>
+// =====================================================================
 // SÜRÜM 16 · r73 — “Vitamin, Beslenme Yetersizliği ve Hormon Düzensizliği: 50 retrospektif araştırma konusu ve seçim kriterleri” (11.12.2026)
 //   vit-01…17 (A), nut-01…17 (B), hor-01…16 (C). Her konunun dahil etme / dışlama kriterleri belgedeki metinle taşınır.
 //   Yeni süzgeç anahtarları (kayıt metni + tetkik adı) eklendiği için özellikler bir kez arka planda yeniden hesaplanır.
@@ -8508,9 +8547,9 @@ Y300_STUDIES.forEach(s=>{const c=s.card;for(const k in c){const m=/^@(E[123])$/.
 // İçe Aktar alanına, dosya seçiciye ya da sayfanın herhangi bir yerine bırakılabilir.
 // =====================================================================
 (()=>{
-const PK='herkul-paket1',B_N=20,B_BYTES=24e6;
+const PK='herkul-paket1';let B_N=20,B_BYTES=24e6;
 const pause=ms=>new Promise(r=>setTimeout(r,ms||0));
-const memHi=()=>{try{const m=performance.memory;return!!(m&&m.jsHeapSizeLimit&&m.usedJSHeapSize>0.55*m.jsHeapSizeLimit)}catch(e){return false}};
+const memHi=()=>{try{const m=performance.memory;return!!(m&&m.jsHeapSizeLimit&&m.usedJSHeapSize>(window.VZ?VZ().heapWait:0.55)*m.jsHeapSizeLimit)}catch(e){return false}};
 async function breathe(){await pause(0);for(let i=0;i<40&&memHi();i++)await pause(1500)}
 async function hpKind(f){try{const h=await f.slice(0,400).text();if(h.includes('"'+PK+'"'))return 'paket';if(/^\s*\{\s*"fmt"\s*:\s*"ybj1"/.test(h))return 'ybj';}catch(e){}return ''}
 const pPath=f=>f.webkitRelativePath||f._path||f.name||'';
@@ -8530,7 +8569,7 @@ async function hpStream(f,onRec,ctx){let n=0,k=0,bad=0,skip=0;
  await take(buf);buf=''}finally{try{rd.releaseLock()}catch(e){}}
  return{n,bad,skip}}
 const _imf=window.importFiles;
-window.importFiles=async function(list,opt={}){const A=[...(list||[])];const J=A.filter(f=>f&&/\.json$/i.test(f.name||''));if(!J.length)return _imf.call(this,list,opt);
+window.importFiles=async function(list,opt={}){if(window.VZ){const v=VZ();B_N=v.batchN;B_BYTES=v.batchB}const A=[...(list||[])];const J=A.filter(f=>f&&/\.json$/i.test(f.name||''));if(!J.length)return _imf.call(this,list,opt);
  const P=[],Y=[];let old=0;for(const f of J){const k=await hpKind(f);if(k==='paket'){if(/(^|\/)_birlestirildi\//.test(pPath(f))){old++;continue}P.push(f)}else if(k==='ybj')Y.push(f)}
  if(!P.length&&!Y.length){const R=A.filter(f=>!/(^|\/)_birlestirildi\//.test(pPath(f))||!/\.json$/i.test(f.name||''));return R.length?_imf.call(this,R,opt):undefined}
  const rest=A.filter(f=>!J.includes(f)||(!P.includes(f)&&!Y.includes(f)&&!/(^|\/)_birlestirildi\//.test(pPath(f))));
@@ -8577,6 +8616,126 @@ Y210_STUDIES.forEach(s=>{const c=s.card;for(const k in c){const m=/^@(E[123])$/.
  if(!STUDIES.find(x=>x.id===s.id))STUDIES.push(s)});
 if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
 }catch(e){console.error('r84',e)}})();
+</script>
+<script>
+// =====================================================================
+// SÜRÜM 16 · r86 — ⚙ PERFORMANS VİTESİ: bilgisayarın gücüne göre 4 vites (otomatik algılama + elle seçim)
+//   V1 Eko      — 8 GB RAM, 2–4 çekirdek: az motor, küçük partiler, belleği erken boşaltır (donmaz)
+//   V2 Dengeli  — 16 GB RAM, 6–8 çekirdek
+//   V3 Hızlı    — 32 GB RAM, 12–24 çekirdek
+//   V4 Sunucu   — 128 GB RAM, 2 işlemci / 88 çekirdek: onlarca eş zamanlı PDF ve OCR motoru, büyük partiler
+//   Ayarlanan değerler: eş zamanlı PDF motoru (havuz), pdf.js iş parçacığı, OCR motoru, içe aktarma parti boyu,
+//   bellek eşikleri, önden okuma derinliği. Bellek dolmaya yaklaşırsa program kendiliğinden bir vites küçülür,
+//   bellek rahatlayınca (3 dk) geri çıkar → yüksek viteste bile kilitlenme olmaz.
+// =====================================================================
+(()=>{try{
+ const C=Math.max(1,navigator.hardwareConcurrency||2),DM=navigator.deviceMemory||0;
+ const V={
+  1:{ad:'V1 · Eko',ram:'8 GB',cpu:'2–4 çekirdek',pool:2,poolMax:3,pdfW:2,ocr:1,batchN:8,batchB:10e6,heap:0.55,heapWait:0.45,memMB:900,pre:1},
+  2:{ad:'V2 · Dengeli',ram:'16 GB',cpu:'6–8 çekirdek',pool:4,poolMax:6,pdfW:4,ocr:2,batchN:20,batchB:24e6,heap:0.62,heapWait:0.55,memMB:1600,pre:2},
+  3:{ad:'V3 · Hızlı',ram:'32 GB',cpu:'12–24 çekirdek',pool:Math.min(10,Math.max(6,C-4)),poolMax:16,pdfW:Math.min(10,Math.max(6,C-4)),ocr:4,batchN:40,batchB:48e6,heap:0.68,heapWait:0.6,memMB:2600,pre:2},
+  4:{ad:'V4 · Sunucu',ram:'128 GB',cpu:'2 işlemci · 88 çekirdek',pool:Math.min(48,Math.max(16,Math.floor(C/2))),poolMax:96,pdfW:Math.min(48,Math.max(16,Math.floor(C/2))),ocr:Math.min(24,Math.max(8,Math.floor(C/6))),batchN:80,batchB:100e6,heap:0.72,heapWait:0.65,memMB:3200,pre:3}};
+ // otomatik algılama: tarayıcı belleği en çok "8 GB" bildirir, bu yüzden asıl ölçüt çekirdek sayısıdır
+ const auto=()=>{if(C>=32)return 4;if(C>=16&&(!DM||DM>=8))return 3;if(C>=8&&(!DM||DM>=8))return 2;if(C>=6&&DM>=8)return 2;return 1};
+ const sel=()=>{const v=+(LS.get('vites')||0);return v>=1&&v<=4?v:0};
+ let DOWN=0;
+ const gear=()=>{const g=sel()||auto();return Math.max(1,g-DOWN)};
+ window.VZ=()=>Object.assign({g:gear(),sec:sel()||auto(),down:DOWN,auto:!sel()},V[gear()]);
+ window.VZ_PROF=V;window.VZ_AUTO=auto;
+
+ // --- motor sayıları vitese bağlanır ---
+ poolK=()=>{const m=+(LS.get('poolK')||0),v=VZ();return Math.max(1,m>0?Math.min(m,v.poolMax):v.pool)};
+ pdfW=function(file){const N=Math.max(1,VZ().pdfW);while(PDFWP.length>N){try{PDFWP.pop().destroy()}catch(e){}}if(PDFWP.length<N)PDFWP.push(new pdfjsLib.PDFWorker({name:'ybpdf'+PDFWP.length}));const w=PDFWP[(_pwi++)%PDFWP.length];PDFWK.set(file,w);setTimeout(()=>{if(PDFWK.get(file)===w)PDFWK.delete(file)},20*60e3);return w};
+ tessPick=async function(){const N=Math.max(1,VZ().ocr);
+  if(TWS.length<N&&!_twCreating){_twCreating=(async()=>{try{if(!_tw)await tessWorker();const w=TWS.length?await Tesseract.createWorker('tur',1,TESS_LAST||{}):_tw;TWS.push({w,busy:0})}catch(x){if(!TWS.length)throw x}finally{_twCreating=null}})();await _twCreating}
+  if(!TWS.length){const w=await tessWorker();TWS.push({w,busy:0})}
+  const o=TWS.reduce((a,b)=>a.busy<=b.busy?a:b);o.busy++;const w=o.w;return{recognize:async(...a)=>{try{return await w.recognize(...a)}finally{o.busy--}}}};
+ memHigh=function(){const m=performance.memory;if(!m||!m.jsHeapSizeLimit)return false;const hi=m.usedJSHeapSize>VZ().heap*m.jsHeapSizeLimit;if(hi){try{KDOC.clear()}catch(x){}}return hi};
+ // vites küçülünce fazla motorlar boşta kaldıklarında kapatılır (bellek geri verilir)
+ const trim=()=>{try{const N=Math.max(1,VZ().ocr);for(let i=TWS.length-1;i>=N;i--){const o=TWS[i];if(o.busy||o.w===_tw)continue;TWS.splice(i,1);try{o.w.terminate()}catch(e){}}}catch(e){}
+  try{const N=Math.max(1,VZ().pdfW);if(PDFWP.length>N&&!POOL.scanning&&!BUSY)while(PDFWP.length>N){try{PDFWP.pop().destroy()}catch(e){}}}catch(e){}};
+ // İçe Aktar (elle seçilen klasör): önden okuma derinliği vitese göre
+ {const _imp=window.importFiles;window.importFiles=async function(list,opt={}){if(opt.pool||BUSY||VZ().pre<=2)return _imp.call(this,list,opt);
+  const L=[...(list||[])].filter(f=>/\.(pdf|txt)$/i.test(f.name)).sort((a,b)=>a.name.localeCompare(b.name,'tr'));const K=poolK(),D=K*VZ().pre;if(L.length<=1)return _imp.call(this,list,opt);
+  let i=0;const pre=()=>{while(i<L.length&&PREREAD.size<D&&!memHigh()){const f=L[i++];if(PREREAD.has(f)||(typeof SKF!=='undefined'&&SKF&&SKF.has(f.name+'|'+f.size)))continue;const pr=window._rawReadPdf(f);pr.catch(()=>{});PREREAD.set(f,pr)}};pre();const iv=setInterval(pre,300);
+  try{return await _imp.call(this,list,opt)}finally{clearInterval(iv)}}}
+
+ // --- kendiliğinden vites küçültme / büyütme (bellek bekçisi) ---
+ let hot=0,cool=0;
+ setInterval(()=>{const m=performance.memory;if(!m||!m.jsHeapSizeLimit)return;const r=m.usedJSHeapSize/m.jsHeapSizeLimit,v=VZ();
+  if(r>v.heap+0.08){if(++hot>=2&&gear()>1){DOWN++;hot=0;cool=0;trim();try{window.__memDrop&&window.__memDrop()}catch(e){}try{dg('uyarı',`⚙ Bellek ${Math.round(r*100)}% dolu — geçici olarak ${V[gear()].ad} vitesine inildi`)}catch(e){}vzUi()}}
+  else{hot=0;if(DOWN&&r<v.heapWait-0.12){if(++cool>=45){DOWN--;cool=0;try{dg('işlem',`⚙ Bellek rahatladı — ${V[gear()].ad} vitesine geri çıkıldı`)}catch(e){}vzUi()}}else cool=0}},4000);
+
+ // --- arayüz: üst çubukta vites düğmesi ---
+ const st=document.createElement('style');st.textContent=`#vzbtn{border:1.5px solid #0ea5e9;background:#f0f9ff;color:#075985;font:700 11.5px system-ui,Segoe UI,Arial;border-radius:14px;padding:4px 10px;cursor:pointer;white-space:nowrap;margin-right:6px}#vzbtn.dn{border-color:#d97706;background:#fffbeb;color:#92400e}
+.vzg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}.vzc{border:2px solid #cbd5e1;border-radius:10px;padding:8px 10px;cursor:pointer;background:#fff}.vzc:hover{border-color:#0ea5e9}.vzc.on{border-color:#0ea5e9;background:#f0f9ff}.vzc h4{margin:0 0 3px;font-size:14px}.vzc .sm{font-size:11.5px;color:#475569;line-height:1.45}.vzc.au{border-style:dashed}`;document.head.appendChild(st);
+ function vzUi(){let b=document.getElementById('vzbtn');const top=document.getElementById('top'),s=document.getElementById('stat');if(!b&&top){b=document.createElement('button');b.id='vzbtn';b.type='button';b.onclick=vzOpen;top.insertBefore(b,s||null)}if(!b)return;const v=VZ();
+  b.textContent=`⚙ ${v.ad}${v.auto?' (oto)':''}${v.down?' ↓':''}`;b.classList.toggle('dn',!!v.down);b.title=`Performans vitesi — ${v.ram} / ${v.cpu} için ayarlı · ${poolK()} PDF motoru · ${v.ocr} OCR motoru${v.down?' · bellek dolduğu için geçici olarak küçültüldü':''}\nDeğiştirmek için tıklayın`}
+ window.vzUi=vzUi;
+ function vzOpen(){const s=sel(),a=auto(),v=VZ();const card=(g,p)=>`<div class="vzc${s===g?' on':''}" data-vz="${g}"><h4>${p.ad}${a===g?' <span style="font-size:11px;color:#0369a1">· bu bilgisayara önerilen</span>':''}</h4><div class="sm">${p.ram} RAM · ${p.cpu}<br>PDF motoru: <b>${p.pool}</b> (en çok ${p.poolMax}) · OCR motoru: <b>${p.ocr}</b><br>İçe aktarma partisi: ${p.batchN} kayıt / ${Math.round(p.batchB/1e6)} MB<br>Bellek sınırı: sayfa belleğinin %${Math.round(p.heap*100)}'i</div></div>`;
+  $('#mt2').textContent='⚙ Performans vitesi';
+  $('#mb2').innerHTML=`<div class="sm" style="margin-bottom:8px">Bu bilgisayar: <b>${C} çekirdek</b> · tarayıcının bildirdiği bellek: <b>${DM?DM+(DM>=8?'+':'')+' GB':'bilinmiyor'}</b>${performance.memory?` · sayfa belleği ${Math.round(performance.memory.usedJSHeapSize/1048576)}/${Math.round(performance.memory.jsHeapSizeLimit/1048576)} MB`:''}<br>Şu an çalışan: <b>${v.ad}</b>${v.down?` <span style="color:#b45309">(bellek dolduğu için ${V[v.sec].ad} vitesinden geçici olarak küçültüldü)</span>`:''} · ${poolK()} PDF motoru · ${v.ocr} OCR motoru</div>
+  <div class="vzg"><div class="vzc au${!s?' on':''}" data-vz="0"><h4>🅰 Otomatik</h4><div class="sm">Çekirdek sayısına göre seçer.<br>Bu bilgisayar için: <b>${V[a].ad}</b></div></div>${[1,2,3,4].map(g=>card(g,V[g])).join('')}</div>
+  <div class="sm muted" style="margin-top:8px">Tarayıcı belleği en çok “8 GB” diye bildirdiği için 16/32/128 GB'lık bilgisayarlarda doğru vitesi elle seçmek en iyisidir; seçim bu bilgisayarda hatırlanır. Bellek dolmaya yaklaşırsa program kendiliğinden bir vites küçülür, rahatlayınca geri çıkar. Değişiklik hemen etkili olur (sürmekte olan tarama yeni motor sayısıyla devam eder).</div>
+  <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn g" onclick="closeOv2()">Kapat</button></div>`;
+  window._ov2close=null;$('#ov2').classList.add('on');
+  $('#mb2').querySelectorAll('[data-vz]').forEach(e=>e.onclick=()=>{LS.set('vites',e.dataset.vz);LS.set('poolK','0');DOWN=0;hot=0;cool=0;trim();vzUi();try{bgBar()}catch(x){}try{dg('işlem',`⚙ Performans vitesi: ${+e.dataset.vz?V[+e.dataset.vz].ad:'Otomatik ('+V[auto()].ad+')'} · ${poolK()} PDF motoru · ${VZ().ocr} OCR motoru`)}catch(x){}vzOpen()})}
+ window.vzOpen=vzOpen;
+ // Tanılama raporuna vites satırı
+ {const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds();const v=VZ();r.unshift(`performans vitesi: ${v.ad}${v.auto?' (otomatik)':''}${v.down?' — bellek nedeniyle geçici küçültüldü':''} · ${poolK()} PDF motoru · ${v.ocr} OCR motoru · parti ${v.batchN} kayıt/${Math.round(v.batchB/1e6)} MB`);return r}}
+ if(document.readyState==='loading')addEventListener('DOMContentLoaded',vzUi);else vzUi();
+ setTimeout(()=>{try{const v=VZ();dg('işlem',`⚙ Performans vitesi: ${v.ad}${v.auto?' (otomatik, '+C+' çekirdek)':''} · ${poolK()} PDF motoru · ${v.ocr} OCR motoru`)}catch(e){}},1500);
+ if(window.__HK)window.__HK.vites=VZ().g;
+}catch(e){console.error('r86 vites',e)}})();
+</script>
+<script>
+// r87 — ♊ Tekrarlı dosya süzgeci: aynı hastaya ait, aynı boyuttaki dosyalardan yalnız SAĞLAM olanı okunur, diğerleri atlanır.
+// Hasta = dosya adındaki 6+ haneli numara (protokol/TC), yoksa dosyanın bulunduğu klasör. Düğme açık/kapalı durumu bu bilgisayarda hatırlanır.
+(()=>{try{
+ const on=()=>LS.get('tekrarSuz')==='1';
+ const CHK=new WeakSet();
+ const num=n=>{const m=String(n||'').match(/\d{6,}/);return m?m[0]:''};
+ const dir=f=>(f.webkitRelativePath||f._path||'').split('/').slice(0,-1).join('/');
+ const key=f=>{const n=num(f.name);return f.size+'|'+(n?'#'+n:'@'+dir(f))};
+ const kopya=n=>/\(\d+\)|kopya|copy|-\s*\d+\.\w+$|_\d\.\w+$/i.test(n)?1:0;
+ const tmo=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('zaman aşımı')),ms))]);
+ async function saglam(f){try{const F=f.__lazy&&typeof hfsReal==='function'?await hfsReal(f):f;
+   if(/\.txt$/i.test(f.name)){const t=await F.text();return t.trim().length>0}
+   const buf=await F.arrayBuffer();const u=new Uint8Array(buf);
+   const head=String.fromCharCode(...u.subarray(0,1024));if(head.indexOf('%PDF')<0)return false;
+   const tail=String.fromCharCode(...u.subarray(Math.max(0,u.length-2048)));if(tail.indexOf('%%EOF')<0)return false;
+   const task=pdfjsLib.getDocument({data:buf,verbosity:0});
+   try{const doc=await tmo(task.promise,20000);if(!doc.numPages)return false;
+    await tmo(doc.getPage(1).then(p=>p.getTextContent()),15000);
+    if(doc.numPages>1)await tmo(doc.getPage(doc.numPages).then(p=>p.getTextContent()),15000);return true}
+   finally{try{task.destroy()}catch(e){}}}catch(e){return false}}
+ async function suz(L){const G=new Map(),out=[];
+  for(const f of L){if(!f||CHK.has(f)||!/\.(pdf|txt)$/i.test(f.name||'')||!f.size){out.push(f);continue}const k=key(f);if(!G.has(k))G.set(k,[]);G.get(k).push(f)}
+  let atl=0,boz=0;const not=[];
+  for(const g of G.values()){g.forEach(f=>CHK.add(f));if(g.length<2){out.push(g[0]);continue}
+   g.sort((a,b)=>kopya(a.name)-kopya(b.name)||a.name.length-b.name.length||a.name.localeCompare(b.name,'tr'));
+   let sec=null;for(const f of g){try{const st=$('#pst');if(st)st.textContent=`♊ Tekrarlı dosyalar denetleniyor: ${f.webkitRelativePath||f.name}`}catch(e){}if(await saglam(f)){sec=f;break}boz++}
+   if(!sec)sec=g[0];out.push(sec);atl+=g.length-1;not.push(`${sec.webkitRelativePath||sec.name} okundu · atlanan: ${g.filter(x=>x!==sec).map(x=>x.webkitRelativePath||x.name).join(', ')}`);await new Promise(r=>setTimeout(r,0))}
+  if(atl){toast(`♊ Aynı hastanın aynı boyuttaki ${atl} tekrarlı dosyası atlandı — yalnız sağlam olanlar okunuyor`);try{dg('işlem',`♊ Tekrarlı dosya süzgeci: ${atl} dosya atlandı${boz?` (${boz} bozuk kopya bulundu)`:''}`,not.slice(0,200).join('\n'))}catch(e){}}
+  return{L:out,atl}}
+ const _imf=window.importFiles;
+ window.importFiles=async function(list,opt={}){opt=opt||{};
+  if(!on()||opt.prot||opt.ekg||opt.back||!window.pdfjsLib)return _imf.call(this,list,opt);
+  const A=[...(list||[])];if(A.filter(f=>f&&/\.(pdf|txt)$/i.test(f.name||'')).length<2)return _imf.call(this,list,opt);
+  const {L,atl}=await suz(A);if(!L.length)return{ok:0,er:0,sk:atl,up:0};
+  const r=await _imf.call(this,L,opt);try{if(r&&typeof r==='object'&&atl)r.sk=(r.sk||0)+atl}catch(e){}return r};
+ // Düğme (İçe aktar ekranı)
+ function btnUi(){const c=$('#oskip');if(!c)return;let b=$('#btekrar');
+  if(!b){const lb=c.closest('div')||c.parentNode;b=document.createElement('button');b.id='btekrar';b.type='button';b.className='btn';b.style.cssText='margin-top:8px;display:block';
+   b.onclick=()=>{LS.set('tekrarSuz',on()?'0':'1');btnUi();toast(on()?'♊ Açık: aynı hastanın aynı boyuttaki dosyalarından yalnız sağlam olan okunacak':'♊ Kapalı: tüm dosyalar okunacak');try{dg('işlem','♊ Tekrarlı dosya süzgeci '+(on()?'AÇILDI':'KAPATILDI'))}catch(e){}};
+   lb.parentNode.insertBefore(b,lb.nextSibling)}
+  b.textContent=on()?'♊ Tekrarlı dosyalar: yalnız sağlam olan okunuyor (AÇIK) — kapatmak için tıklayın':'♊ Aynı hastanın aynı boyuttaki dosyalarından yalnız sağlam olanı oku, diğerlerini atla';
+  b.classList.toggle('g',!on());b.style.background=on()?'#15803d':'';b.style.color=on()?'#fff':'';
+  b.title='Aynı hastaya ait (dosya adındaki protokol/TC numarası ya da aynı klasör) ve bayt olarak aynı boyuttaki PDF/TXT dosyaları tekrarlı sayılır. Her gruptan açılabilen, ilk ve son sayfası okunabilen (sağlam) tek dosya okunur; bozuk ve fazla kopyalar atlanır.'}
+ const _ri=window.renderIce;window.renderIce=function(){const r=_ri.apply(this,arguments);try{btnUi()}catch(e){}return r};
+ try{btnUi()}catch(e){}
+ if(window.__HK)window.__HK.tekrar=on();
+}catch(e){console.error('r87 tekrar',e)}})();
 </script>
 </body>
 </html>
