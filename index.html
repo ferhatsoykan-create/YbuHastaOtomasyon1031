@@ -8688,6 +8688,93 @@ if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
  if(window.__HK)window.__HK.vites=VZ().g;
 }catch(e){console.error('r86 vites',e)}})();
 </script>
+<style>
+#hkbag{border:0;border-radius:999px;padding:5px 11px;font:700 12px system-ui,Segoe UI,Arial;cursor:pointer;white-space:nowrap;background:rgba(255,255,255,.16);color:#fff}
+#hkbag.on{background:#22c55e;color:#052e16}#hkbag.is{background:#fbbf24;color:#422006}#hkbag.yeni{background:#f97316;color:#fff;animation:hkNabiz 1.6s ease-in-out infinite}
+@keyframes hkNabiz{0%,100%{box-shadow:0 0 0 0 rgba(249,115,22,.7)}50%{box-shadow:0 0 0 7px rgba(249,115,22,0)}}
+#hkpan{display:none;position:fixed;top:52px;right:14px;z-index:9000;width:380px;max-width:calc(100vw - 28px);background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:12px 14px;font-size:13px}
+#hkpan h4{margin:0 0 6px;font-size:14px}#hkpan .r{margin:6px 0}#hkpan button{margin:4px 6px 0 0}#hkpan .m{color:#64748b;font-size:12px}
+@media (max-width:1250px){#hkbag{font-size:11px;padding:4px 8px}}
+</style>
+<script>
+// =====================================================================
+// r91 — 🔗 ÖN İŞLEYİCİ ↔ HERKÜL CANLI BAĞLANTI (aynı tarayıcıda)
+//  İki kod aynı tarayıcıda (aynı site: ferhatsoykan-create.github.io) açıkken ortak 'yb-ortak' kanalından birbirini görür:
+//  • üst çubuktaki 🔗 rozeti Ön İşleyici'nin açık olup olmadığını ve ne yaptığını (tarama ilerlemesi) gösterir
+//  • Ön İşleyici bir JSON paketi bitirdiğinde dosya kanaldan doğrudan gelir → (otomatik al açıksa) kendiliğinden içe aktarılır;
+//    İndirilenler'den sürüklemeye gerek kalmaz. HERKÜL o sırada kapalıysa son paket ortak hafızada (yb_ortak › son_paket)
+//    bekler, HERKÜL açılınca alınır. Aynı paket iki kez alınmaz (LS hk_son_alinan).
+//  • rozete basınca: son paketi al · Ön İşleyici'de klasör taramasını başlat · Ön İşleyici'yi aç
+//  Mesajlar: kim / var / gitti (varlık), paket (veri), paket-iste, tara, alindi
+// =====================================================================
+(()=>{try{
+ if(typeof ORT==='undefined'||!ORT.bc)return;
+ const ID='ana-'+Math.random().toString(36).slice(2,8),LS_OTO='hk_oto',LS_SON='hk_son_alinan';
+ const P={on:null,son:0,paket:null,alis:false,uyari:''};
+ const oto=()=>localStorage.getItem(LS_OTO)!=='0';
+ const sonAlinan=()=>+localStorage.getItem(LS_SON)||0;
+ const say=m=>ortSay(Object.assign({from:'ana',id:ID},m));
+ const zm=t=>new Date(t).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ const onUrl=()=>{const o=location.origin;if(/github\.io$/.test(location.hostname))return o+'/1071.makale.veri.madenciligi/on-isleyici/';return 'on-isleyici/'};
+ const durum=()=>({busy:typeof BUSY!=='undefined'&&!!BUSY,n:typeof META!=='undefined'?META.size:null,alis:P.alis});
+ // --- rozet ve panel ---
+ const b=document.createElement('button');b.id='hkbag';b.type='button';
+ const pan=document.createElement('div');pan.id='hkpan';
+ const yer=()=>{const a=document.getElementById('anon');if(a&&!b.isConnected)a.before(b);if(!pan.isConnected)document.body.appendChild(pan)};
+ const canli=()=>P.on&&Date.now()-P.son<30e3;
+ const yeniVar=()=>P.paket&&P.paket.at>sonAlinan();
+ function onTxt(){const s=P.on||{};if(s.mod==='klasor'||s.mod==='hizli'||s.mod==='ana')return`çalışıyor${s.done!=null&&s.total?` · ${s.done}/${s.total}`:''}${s.kayit!=null?` · ${s.kayit} kayıt`:''}`;if(s.ara)return'ara verildi';return'boşta'}
+ function ui(){yer();const c=canli(),y=yeniVar();
+  b.className=y?'yeni':c?(P.on.mod?'is':'on'):'';
+  b.textContent=y?`📦 Yeni veri: ${P.paket.n||'?'} kayıt`:c?`🔗 Ön İşleyici: ${onTxt()}`:'⛓ Ön İşleyici kapalı';
+  b.title=c?'Ön İşleyici bu tarayıcıda açık ve HERKÜL ile haberleşiyor — ayrıntı için tıklayın':'Ön İşleyici bu tarayıcıda açık değil — açmak ya da ayrıntı için tıklayın';
+  if(pan.style.display==='block')panUi()}
+ function panUi(){const c=canli(),p=P.paket,y=yeniVar();
+  pan.innerHTML=`<h4>🔗 Ön İşleyici bağlantısı</h4>
+  <div class="r">${c?`<b style="color:#15803d">● Açık</b> — ${esc(onTxt())}${P.on.havuz?`<div class="m">Havuz: ${esc(P.on.havuz)}</div>`:''}`:'<b style="color:#64748b">○ Bu tarayıcıda açık değil</b>'}</div>
+  <div class="r">${p?`Son paket: <b>${p.n||'?'}</b> kayıt · ${zm(p.at)} · ${p.mod==='klasor'?'klasör modu':'hızlı mod'} — ${y?'<b style="color:#c2410c">henüz alınmadı</b>':'<span style="color:#15803d">✓ alındı</span>'}`:'<span class="m">Henüz paket gelmedi.</span>'}</div>
+  ${P.uyari?`<div class="r" style="color:#b45309">${P.uyari}</div>`:''}
+  <div class="r"><label><input type="checkbox" id="hkoto" ${oto()?'checked':''}> Yeni paket gelince kendiliğinden içe al</label></div>
+  <div>${p?`<button class="btn" id="hkal" ${P.alis?'disabled':''}>${P.alis?'⏳ Alınıyor…':y?'⇩ Şimdi içe al':'⇩ Yeniden al'}</button>`:''}
+  ${c?`<button class="btn" id="hktara" ${P.on.mod?'disabled':''}>▶ Ön İşleyici'de taramayı başlat</button>`:`<button class="btn" id="hkac">↗ Ön İşleyici'yi aç</button>`}</div>
+  <div class="m" style="margin-top:8px">İki sayfa aynı tarayıcıda açıkken Ön İşleyici'nin hazırladığı JSON buraya kendiliğinden gelir.</div>`;
+  const q=s=>pan.querySelector(s);
+  q('#hkoto').onchange=e=>{localStorage.setItem(LS_OTO,e.target.checked?'1':'0');if(e.target.checked&&yeniVar())al(false)};
+  if(q('#hkal'))q('#hkal').onclick=()=>al(true);
+  if(q('#hktara'))q('#hktara').onclick=()=>{say({t:'tara'});toast('▶ Ön İşleyici\'ye tarama komutu gönderildi');setTimeout(()=>say({t:'kim'}),1500)};
+  if(q('#hkac'))q('#hkac').onclick=()=>window.open(onUrl(),'yb_on_isleyici')}
+ b.onclick=e=>{e.stopPropagation();const a=pan.style.display==='block';pan.style.display=a?'none':'block';if(!a){panUi();say({t:'kim'})}};
+ document.addEventListener('click',e=>{if(pan.style.display==='block'&&!pan.contains(e.target)&&e.target!==b)pan.style.display='none'});
+ // --- paketi dosyalara çevir (kanaldan gelen Blob/File ya da ortak hafızadaki klasör tutamacı) ---
+ async function dosyalar(p,el){if(p.files&&p.files.length)return p.files.map((x,i)=>x instanceof File?x:new File([x],(p.names&&p.names[i])||`herkul_aktarim_${i+1}.json`,{type:'application/json',lastModified:p.at}));
+  if(p.dir&&p.names){let g=await p.dir.queryPermission({mode:'read'});if(g!=='granted'&&el)g=await p.dir.requestPermission({mode:'read'});if(g!=='granted'){P.uyari='🔓 JSON klasörünü okumak için izin gerekiyor — “⇩ Şimdi içe al”a basın.';return null}
+   const L=[];for(const n of p.names){try{L.push(await (await p.dir.getFileHandle(n)).getFile())}catch(e){}}return L}
+  return null}
+ async function al(el){const p=P.paket;if(!p||P.alis)return;P.alis=true;P.uyari='';ui();
+  try{let F=null;try{F=await dosyalar(p,el)}catch(e){P.uyari='Paket okunamadı: '+esc(e&&e.message||e)}
+   if(!F||!F.length){if(!P.uyari)P.uyari='Paket dosyaları bulunamadı (taşınmış / silinmiş olabilir).';return}
+   if(typeof BUSY!=='undefined'&&BUSY){toast('⏳ Önceki içe aktarım bitince Ön İşleyici paketi alınacak…');for(let w=0;BUSY&&w<7200;w++)await new Promise(r=>setTimeout(r,500))}
+   try{dg('işlem',`🔗 Ön İşleyici paketi içe alınıyor: ${p.n||'?'} kayıt (${zm(p.at)})`)}catch(e){}
+   await window.importFiles(F,{force:false});
+   localStorage.setItem(LS_SON,String(p.at));say({t:'alindi',at:p.at,n:p.n});toast(`✓ Ön İşleyici paketi içe alındı (${p.n||'?'} kayıt)`)}
+  catch(e){P.uyari='İçe alma hatası: '+esc(e&&e.message||e);console.warn('r91 al',e)}
+  finally{P.alis=false;ui()}}
+ function yeniPaket(p,kaynak){if(!p||!p.at)return;if(P.paket&&P.paket.at>=p.at&&!(p.files&&!P.paket.files))return;P.paket=p;ui();
+  if(p.at>sonAlinan()){if(oto())al(false);else toast('📦 Ön İşleyici yeni veri hazırladı — üstteki rozetten içe alabilirsiniz')}}
+ // --- kanal ---
+ ORT.ls.add(m=>{if(!m||m.from!=='on')return;
+  if(m.t==='var'||m.t==='kim'){const ilk=!canli();P.on=m.d||{};P.son=Date.now();if(m.t==='kim')say({t:'var',d:durum()});if(ilk)try{dg('işlem','🔗 Ön İşleyici bu tarayıcıda açık — bağlantı kuruldu')}catch(e){}ui()}
+  else if(m.t==='gitti'){P.on=null;ui()}
+  else if(m.t==='paket')yeniPaket(m.p,'kanal')});
+ say({t:'kim',d:durum()});
+ setInterval(()=>{say({t:'var',d:durum()});ui()},10e3);
+ addEventListener('pagehide',()=>say({t:'gitti'}));
+ // HERKÜL kapalıyken hazırlanmış paket → ortak hafızadan
+ setTimeout(async()=>{try{const p=await ortGet('son_paket');if(p)yeniPaket(p,'hafiza')}catch(e){}},4000);
+ if(document.readyState==='loading')addEventListener('DOMContentLoaded',ui);else ui();
+ window.__HK_BAG={durum:()=>({on:canli()?P.on:null,paket:P.paket&&{at:P.paket.at,n:P.paket.n},son:sonAlinan()})};
+}catch(e){console.error('r91 bağlantı',e)}})();
+</script>
 <script>
 // r87 — ♊ Tekrarlı dosya süzgeci: aynı hastaya ait, aynı boyuttaki dosyalardan yalnız SAĞLAM olanı okunur, diğerleri atlanır.
 // Hasta = dosya adındaki 6+ haneli numara (protokol/TC), yoksa dosyanın bulunduğu klasör. Düğme açık/kapalı durumu bu bilgisayarda hatırlanır.
