@@ -6792,7 +6792,7 @@ async function dgDiag(){dgToggle(true);dg('işlem','🩺 Tanılama başlatıldı
  DGLAST=o.join('\n');dg(bad?'uyarı':'işlem','🩺 Tanılama bitti: '+(bad?bad+' klasörde sorun bulundu — ayrıntı ve öneri raporda':'klasörlerde sorun yok'),DGLAST);return DGLAST}
 async function dgReport(){if(!DGLAST)await dgDiag();const ops=DG.L.slice(0,120).map(e=>`${e.t} [${e.type}${e.n>1?' ×'+e.n:''}] ${e.msg}${e.hint?' | öneri: '+e.hint:''}${e.det&&e.type==='hata'?'\n      '+e.det.split('\n').slice(0,4).join('\n      '):''}`);
  return dgMask(`${DGAPP} — İŞLEM VE HATA RAPORU\n${'='.repeat(60)}\n${DGLAST}\n\nSON İŞLEMLER / HATALAR\n${ops.join('\n')}\n\n(Not: dosya adları ve 6+ haneli numaralar KVKK gereği maskelendi.)`)}
-setTimeout(dgUi,300);
+setTimeout(()=>dgUi(),300); // r85: sonradan eklenen dgUi sarmalayıcıları da çalışsın
 
 let DGHANDLES=async()=>[['PDF havuzu',POOL.h,false],['Arşiv kayıt klasörü (YB_Otomasyon_Kayit)',SV.dir,['_hazir','cfg']]];
 let DGSTATE=async()=>[`arşivdeki hasta: ${META.size} · meşgul: ${BUSY?'evet':'hayır'} · havuz taraması: ${POOL.scanning?'sürüyor':'beklemede'}`,`havuz durumu: ${POOL.msg||'—'}`,`kayıt: ${SV.dir?SV.dir.name:'seçilmedi'}${SV.err?' · SON KAYIT HATASI: '+SV.err:''}${SV.last?' · son kayıt '+new Date(SV.last).toLocaleTimeString('tr-TR'):''} · bekleyen değişiklik: ${typeof svDirtyN==='function'?svDirtyN():'?'}`,`sürüm: ${typeof APP_VER!=='undefined'?APP_VER:''}`];
@@ -8204,6 +8204,45 @@ DG.autoOpen=false;DG.open=false;DG.seenErr=0;DG.user=false;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&DG.open)dgToggle(false)});
 try{dgUi()}catch(e){}
 
+</script>
+<script>
+// =====================================================================
+// r85 — 🧰 İşlem ve hata kutusu: belirgin AÇ / KAPAT düğmesi + tamamen GİZLE (✕).
+//   Gizlenince sağ altta küçük "🧰" düğmesi kalır (yeni hata varsa kırmızı sayı gösterir); tıklayınca kutu geri gelir.
+//   Gizli/görünür tercihi tarayıcıda hatırlanır.
+// =====================================================================
+{const KEY='herkul_dg_gizli';let gizli=false;try{gizli=localStorage.getItem(KEY)==='1'}catch(e){}
+ const kaydet=()=>{try{localStorage.setItem(KEY,gizli?'1':'0')}catch(e){}};
+ {const st=document.createElement('style');st.id='dg85css';st.textContent=`
+#dgbox .dg85btn{flex:0 0 auto;border:1px solid #475569;border-radius:5px;background:#1e293b;color:#e2e8f0;font:600 11px system-ui,Segoe UI,Arial;height:18px;line-height:16px;padding:0 8px;margin:0;cursor:pointer}
+#dgbox .dg85btn:hover{background:#334155;color:#fff}
+#dgbox .dg85x{padding:0 6px}
+#dgbox.dg85gizli{display:none!important}
+#dg85fab{position:fixed;right:10px;bottom:10px;z-index:3500;border:0;border-radius:16px;background:#0f172a;color:#e2e8f0;font:600 12px system-ui,Segoe UI,Arial;padding:6px 11px;box-shadow:0 2px 10px rgba(0,0,0,.28);cursor:pointer;opacity:.85}
+#dg85fab:hover{opacity:1}
+#dg85fab b{background:#b42318;color:#fff;border-radius:8px;padding:0 6px;margin-left:6px}
+@media(max-width:620px){#dgbox .dg85btn{padding:0 5px}}
+@media print{#dg85fab{display:none!important}}`;(document.head||document.documentElement).appendChild(st)}
+ window.dgGizle=()=>{gizli=true;kaydet();DG.user=false;DG.open=false;dgUi()};
+ window.dgGoster=()=>{gizli=false;kaydet();dgUi()};
+ const _u=dgUi;dgUi=function(){
+  _u();const b=document.getElementById('dgbox');if(!b)return;
+  b.classList.toggle('dg85gizli',gizli);let f=document.getElementById('dg85fab');
+  if(gizli){
+   if(!f&&document.body){f=document.createElement('button');f.id='dg85fab';f.type='button';f.onclick=()=>dgGoster();document.body.appendChild(f)}
+   if(f){const y=DG.err-(DG.seenErr||0);f.innerHTML='🧰 İşlem ve hata kutusu'+(y>0?`<b>${y}</b>`:'');f.title='İşlem ve hata kutusunu yeniden göster'}
+   document.body.style.paddingBottom='0px';return}
+  if(f)f.remove();
+  const hd=b.querySelector('#dghd');if(!hd)return;
+  const ok=hd.lastElementChild;if(ok&&ok.tagName==='SPAN'&&/^[▲▼]$/.test(ok.textContent.trim()))ok.remove();
+  const ac=document.createElement('button');ac.type='button';ac.className='dg85btn';ac.textContent=DG.open?'▼ Kapat':'▲ Aç';ac.title=DG.open?'Kutuyu küçült (Esc)':'Kayıtları göster';
+  ac.onclick=e=>{e.stopPropagation();dgToggle()};
+  const x=document.createElement('button');x.type='button';x.className='dg85btn dg85x';x.textContent='✕';x.title='Kutuyu tamamen gizle (sağ altta küçük 🧰 düğmesi kalır)';
+  x.onclick=e=>{e.stopPropagation();dgGizle()};
+  hd.appendChild(ac);hd.appendChild(x)}
+ // kullanıcı kutuyu açmak isterse (ör. Tanılama) gizli olsa da görünür olsun
+ {const _t=dgToggle;dgToggle=function(v){const o=v==null?!DG.open:!!v;if(o&&gizli){gizli=false;kaydet()}return _t(v)}}
+ try{dgUi()}catch(e){}}
 </script>
 <script>
 // =====================================================================
