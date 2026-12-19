@@ -8558,8 +8558,11 @@ const nm=s=>String(s||'kayit').replace(/[\\/:*?"<>|]+/g,'__').slice(-150);
 function head(l){const i=l.indexOf(',"pages":');try{return JSON.parse(i>0?l.slice(0,i)+'}':l)}catch(e){return null}}
 // paketi akışla oku; her kayıt için onRec(File) çağrılır (await edilir → okuma, işleme yetişene kadar bekler)
 async function hpStream(f,onRec,ctx){let n=0,k=0,bad=0,skip=0;
- const take=async l=>{l=l.trim();if(!l.startsWith('{"fmt":"ybj1"'))return;if(l.endsWith(','))l=l.slice(0,-1);
-  const j=head(l);if(!j||!j.src){bad++;return}const s=j.src;const key=s.rel+'|'+s.size+'|'+(j.pat&&j.pat.id||'');if(ctx.seen.has(key))return;ctx.seen.add(key);
+ let hd=null,ln=0,dup=0;const take=async l=>{l=l.trim();
+  // r93: paket başlığı (Ön İşleyici'nin raporu: kayıt sayısı, parça, atlanan, EKG) — içe aktarım raporu bununla karşılaştırılır
+  if(!hd&&l.startsWith('{"fmt":"'+PK)){try{const h=JSON.parse(l.replace(/,?\s*$/,'')+']}');hd={name:f.name,n:+h.n||0,at:+h.at||0,parca:+h.parca||1,parcaSay:+h.parcaSay||1,atl:Object.keys(h.atlanan||{}).length,ekg:Object.keys(h.ekg||{}).length,gun:h.gun||'',guncelleme:h.guncelleme||''}}catch(e){hd={name:f.name,n:0}}return}
+  if(!l.startsWith('{"fmt":"ybj1"'))return;if(l.endsWith(','))l=l.slice(0,-1);ln++;
+  const j=head(l);if(!j||!j.src){bad++;return}const s=j.src;const key=s.rel+'|'+s.size+'|'+(j.pat&&j.pat.id||'');if(ctx.seen.has(key)){dup++;return}ctx.seen.add(key);
   if(ctx.KF&&ctx.KF.has((s.name||String(s.rel||'').split('/').pop())+'|'+s.size)){skip++;return}
   n++;await onRec(new File([l],nm(s.rel)+'.ybj',{type:'application/json',lastModified:s.lm||Date.now()}))};
  const rd=f.stream().pipeThrough(new TextDecoderStream()).getReader();let buf='',from=0;
@@ -8567,6 +8570,7 @@ async function hpStream(f,onRec,ctx){let n=0,k=0,bad=0,skip=0;
   while((i=buf.indexOf('\n',from))>=0){const l=buf.slice(0,i);buf=buf.slice(i+1);from=0;await take(l);if(++k%40===0)await pause()}
   if(k&&k%400===0&&!ctx.quiet)try{toast(`📦 ${f.name}: ${ctx.tot+n} kayıt sırada…`)}catch(e){}}
  await take(buf);buf=''}finally{try{rd.releaseLock()}catch(e){}}
+ if(ctx.hdr)ctx.hdr.push(Object.assign(hd||{name:f.name,n:0},{satir:ln,yeni:n,dup,skip,bad}));
  return{n,bad,skip}}
 const _imf=window.importFiles;
 window.importFiles=async function(list,opt={}){if(window.VZ){const v=VZ();B_N=v.batchN;B_BYTES=v.batchB}const A=[...(list||[])];const J=A.filter(f=>f&&/\.json$/i.test(f.name||''));if(!J.length)return _imf.call(this,list,opt);
@@ -8577,19 +8581,26 @@ window.importFiles=async function(list,opt={}){if(window.VZ){const v=VZ();B_N=v.
  // en yeni paket önce (aynı kayıt birden çok pakette varsa en yenisi alınır)
  const P2=[...P].sort((a,b)=>(b.lastModified||0)-(a.lastModified||0));
  let KF=null;if(skipOn&&(P2.length||Y.length))try{KF=await knownFids()}catch(e){KF=null}
- const ctx={seen:new Set(),KF,quiet:!!opt.quiet,tot:0};let bad=0,skip=0,r,batch=[],bb=0,parts=0;
+ const ctx={seen:new Set(),KF,quiet:!!opt.quiet,tot:0,hdr:[]};const RS={ok:0,er:0,sk:0,up:0};let bad=0,skip=0,r,batch=[],bb=0,parts=0;
  const sub=Object.assign({},opt,{stay:true});
  const flush=async()=>{if(!batch.length)return;const L=batch;batch=[];bb=0;await breathe();
   if(typeof BUSY!=='undefined'){for(let w=0;BUSY&&w<1200;w++)await pause(500)}
-  parts++;try{r=await _imf.call(this,L,sub)}catch(e){console.warn('paket partisi',e)}};
+  parts++;try{r=await _imf.call(this,L,sub);if(r&&typeof r==='object')for(const k in RS)RS[k]+=+r[k]||0}catch(e){console.warn('paket partisi',e);RS.er+=L.length}};
  const onRec=async f=>{batch.push(f);bb+=f.size;ctx.tot++;if(batch.length>=B_N||bb>=B_BYTES)await flush()};
  if(rest.length){try{r=await _imf.call(this,rest,sub)}catch(e){console.warn(e)}}
  for(let i=0;i<P2.length;i++){if(!opt.quiet)toast(`📦 Ön İşleyici paketi ${i+1}/${P2.length} okunuyor: ${P2[i].name} (parça parça içe aktarılır)`);
   try{const x=await hpStream(P2[i],onRec,ctx);bad+=x.bad;skip+=x.skip;await flush()}catch(e){console.warn('paket',P2[i].name,e);bad++}}
  for(const f of Y){try{const j=JSON.parse(await f.text());await onRec(new File([JSON.stringify(j)],f.name.replace(/\.json$/i,'')+'.ybj',{lastModified:f.lastModified}))}catch(e){bad++}}
  await flush();
- const msg=`📦 Ön İşleyici JSON: ${P2.length} paket · ${ctx.tot} kayıt ${parts} partide içe aktarıldı${skip?` · önceden işlenmiş ${skip} kayıt atlandı`:''}${old?` · arşivdeki (_birlestirildi) ${old} eski paket atlandı`:''}${bad?` · ${bad} bozuk satır`:''}`;
+ // r93: rapor Ön İşleyici'nin raporuyla aynı dili konuşur — paketteki kayıt sayısı = içe alınan + önceden işlenmiş + yinelenen + okunamayan
+ const H=ctx.hdr,nP=H.reduce((a,h)=>a+(h.n||h.satir||0),0),nS=H.reduce((a,h)=>a+(h.satir||0),0),nD=H.reduce((a,h)=>a+(h.dup||0),0),nA=H.reduce((a,h)=>a+(h.atl||0),0),nE=H.reduce((a,h)=>a+(h.ekg||0),0);
+ const eksik=[];{const G=new Map();for(const h of H)if(h.parcaSay>1){const k=String(h.name).replace(/_\d+of\d+\.json$/i,'')+'|'+h.parcaSay;if(!G.has(k))G.set(k,{say:h.parcaSay,var:new Set(),ad:h.name});G.get(k).var.add(h.parca)}
+  for(const g of G.values()){const yok=[];for(let i=1;i<=g.say;i++)if(!g.var.has(i))yok.push(i);if(yok.length)eksik.push(`${g.ad.replace(/_\d+of\d+\.json$/i,'')}: ${yok.join(', ')}. parça eksik (${g.say} parçalı)`)}}
+ const kesik=nS<nP?nP-nS:0;
+ const msg=`📦 Ön İşleyici JSON: ${P2.length} paket · pakette ${nP||ctx.tot+skip+nD} kayıt → ✓ ${RS.ok} içe aktarıldı${RS.up?` (${RS.up} güncelleme)`:''}${skip+RS.sk?` · ${skip+RS.sk} önceden işlenmiş (atlandı)`:''}${nD?` · ${nD} yinelenen (aynı kayıt birden çok pakette)`:''}${RS.er?` · ${RS.er} okunamadı`:''}${bad?` · ${bad} bozuk satır`:''}${kesik?` · ⚠ ${kesik} kayıt pakette yok (dosya yarım kopyalanmış olabilir)`:''}${nA?` · Ön İşleyici'nin okuyamadığı ${nA} dosya`:''}${nE?` · ${nE} EKG PDF'i (ayrıca verin)`:''}${old?` · arşivdeki (_birlestirildi) ${old} eski paket atlandı`:''}${eksik.length?` · ⚠ ${eksik.join('; ')}`:''}`;
+ window.HK_SON_RAPOR={at:Date.now(),paket:H,pakette:nP,satir:nS,iceAlinan:RS.ok,guncelleme:RS.up,onceden:skip+RS.sk,yinelenen:nD,okunamayan:RS.er,bozuk:bad,kesik,onIsleyiciAtlanan:nA,ekg:nE,eksikParca:eksik};
  if(!opt.quiet)try{toast(msg)}catch(e){}try{wdLog&&wdLog(msg)}catch(e){}
+ try{dg('işlem',msg,H.map(h=>`${h.name}: başlıkta ${h.n} kayıt${h.parcaSay>1?` (parça ${h.parca}/${h.parcaSay})`:''}${h.guncelleme?` · güncelleme ${h.guncelleme}`:''} · satır ${h.satir} · yeni ${h.yeni} · önceden işlenmiş ${h.skip} · yinelenen ${h.dup}${h.bad?` · bozuk ${h.bad}`:''}`).join('\n'))}catch(e){}
  if(!opt.stay)try{setTimeout(()=>autoMerge(false),1500)}catch(e){}
  return r};
 // sayfanın herhangi bir yerine bırakılan paket(ler)
@@ -8718,7 +8729,7 @@ if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
  const sonAlinan=()=>+localStorage.getItem(LS_SON)||0;
  const say=m=>ortSay(Object.assign({from:'ana',id:ID},m));
  const zm=t=>new Date(t).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
- const onUrl=()=>{const o=location.origin;if(/github\.io$/.test(location.hostname))return o+'/1071.makale.veri.madenciligi/on-isleyici/';return 'on-isleyici/'};
+ const onUrl=()=>{const o=location.origin;if(/github\.io$/.test(location.hostname))return o+'/1071.makale.veri.madenciligi/on-isleyici/';if(/herkul\.html$/i.test(location.pathname))return 'yb_on_isleyici.html';return 'on-isleyici/'};
  const durum=()=>({busy:typeof BUSY!=='undefined'&&!!BUSY,n:typeof META!=='undefined'?META.size:null,alis:P.alis});
  // --- rozet ve panel ---
  const b=document.createElement('button');b.id='hkbag';b.type='button';
