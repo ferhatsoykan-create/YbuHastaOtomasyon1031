@@ -8695,6 +8695,9 @@ if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
 #hkpan{display:none;position:fixed;top:52px;right:14px;z-index:9000;width:380px;max-width:calc(100vw - 28px);background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:12px 14px;font-size:13px}
 #hkpan h4{margin:0 0 6px;font-size:14px}#hkpan .r{margin:6px 0}#hkpan button{margin:4px 6px 0 0}#hkpan .m{color:#64748b;font-size:12px}
 @media (max-width:1250px){#hkbag{font-size:11px;padding:4px 8px}}
+#hkguncel{border:0;border-radius:8px;padding:6px 12px;font:800 12.5px system-ui,Segoe UI,Arial;cursor:pointer;white-space:nowrap;background:#fff;color:#0b4f63;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+#hkguncel:hover{background:#ecfeff}#hkguncel:disabled{opacity:.85;cursor:progress}#hkguncel.ok{background:#22c55e;color:#052e16}#hkguncel.hata{background:#fde68a;color:#422006}
+@media (max-width:1250px){#hkguncel{font-size:11px;padding:5px 8px}}
 </style>
 <script>
 // =====================================================================
@@ -8720,7 +8723,7 @@ if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
  // --- rozet ve panel ---
  const b=document.createElement('button');b.id='hkbag';b.type='button';
  const pan=document.createElement('div');pan.id='hkpan';
- const yer=()=>{const a=document.getElementById('anon');if(a&&!b.isConnected)a.before(b);if(!pan.isConnected)document.body.appendChild(pan)};
+ const yer=()=>{const a=document.getElementById('anon');if(a&&!b.isConnected)a.before(b);if(!pan.isConnected)document.body.appendChild(pan);try{gyer()}catch(e){}};
  const canli=()=>P.on&&Date.now()-P.son<30e3;
  const yeniVar=()=>P.paket&&P.paket.at>sonAlinan();
  function onTxt(){const s=P.on||{};if(s.mod==='klasor'||s.mod==='hizli'||s.mod==='ana')return`çalışıyor${s.done!=null&&s.total?` · ${s.done}/${s.total}`:''}${s.kayit!=null?` · ${s.kayit} kayıt`:''}`;if(s.ara)return'ara verildi';return'boşta'}
@@ -8750,19 +8753,46 @@ if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
   if(p.dir&&p.names){let g=await p.dir.queryPermission({mode:'read'});if(g!=='granted'&&el)g=await p.dir.requestPermission({mode:'read'});if(g!=='granted'){P.uyari='🔓 JSON klasörünü okumak için izin gerekiyor — “⇩ Şimdi içe al”a basın.';return null}
    const L=[];for(const n of p.names){try{L.push(await (await p.dir.getFileHandle(n)).getFile())}catch(e){}}return L}
   return null}
- async function al(el){const p=P.paket;if(!p||P.alis)return;P.alis=true;P.uyari='';ui();
+ async function al(el){const p=P.paket;if(!p||P.alis)return false;let ok=false;P.alis=true;P.uyari='';ui();
   try{let F=null;try{F=await dosyalar(p,el)}catch(e){P.uyari='Paket okunamadı: '+esc(e&&e.message||e)}
-   if(!F||!F.length){if(!P.uyari)P.uyari='Paket dosyaları bulunamadı (taşınmış / silinmiş olabilir).';return}
+   if(!F||!F.length){if(!P.uyari)P.uyari='Paket dosyaları bulunamadı (taşınmış / silinmiş olabilir).';return false}
    if(typeof BUSY!=='undefined'&&BUSY){toast('⏳ Önceki içe aktarım bitince Ön İşleyici paketi alınacak…');for(let w=0;BUSY&&w<7200;w++)await new Promise(r=>setTimeout(r,500))}
    try{dg('işlem',`🔗 Ön İşleyici paketi içe alınıyor: ${p.n||'?'} kayıt (${zm(p.at)})`)}catch(e){}
    await window.importFiles(F,{force:false});
-   localStorage.setItem(LS_SON,String(p.at));say({t:'alindi',at:p.at,n:p.n});toast(`✓ Ön İşleyici paketi içe alındı (${p.n||'?'} kayıt)`)}
+   localStorage.setItem(LS_SON,String(p.at));say({t:'alindi',at:p.at,n:p.n});toast(`✓ Ön İşleyici paketi içe alındı (${p.n||'?'} kayıt)`);ok=true}
   catch(e){P.uyari='İçe alma hatası: '+esc(e&&e.message||e);console.warn('r91 al',e)}
-  finally{P.alis=false;ui()}}
+  finally{P.alis=false;ui()}
+  return ok}
  function yeniPaket(p,kaynak){if(!p||!p.at)return;if(P.paket&&P.paket.at>=p.at&&!(p.files&&!P.paket.files))return;P.paket=p;ui();
   if(p.at>sonAlinan()){if(oto())al(false);else toast('📦 Ön İşleyici yeni veri hazırladı — üstteki rozetten içe alabilirsiniz')}}
+ // --- r92: 🔄 Ön İşleyici'den güncelle — en üstte tek düğme ---
+ //  Basınca: aynı tarayıcıda açık Ön İşleyici aranır, elindeki EN GÜNCEL veri istenir (sürmekte olan taramada o ana kadar
+ //  okunanlar dahil; yoksa JSON klasöründeki herkul_veri_*.json) ve HERKÜL'e içe alınır. Önceden işlenmiş kayıtlar atlanır.
+ //  Ön İşleyici açık değilse ortak hafızadaki son paket kullanılır; o da yoksa Ön İşleyici'yi açma önerilir.
+ const gb=document.createElement('button');gb.id='hkguncel';gb.type='button';const GB0='🔄 Ön İşleyici\'den güncelle';gb.textContent=GB0;
+ gb.title='Aynı tarayıcıda açık Ön İşleyici\'yi bulur, elindeki en güncel veriyi alır ve HERKÜL\'ü günceller';
+ const gyer=()=>{const h=document.querySelector('#top h1');if(h&&!gb.isConnected)h.after(gb)};
+ const bekleyen=new Map();
+ const gdur=(t,c,ms)=>{gb.textContent=t;gb.className=c||'';if(ms)setTimeout(()=>{if(!gb.disabled){gb.textContent=GB0;gb.className=''}},ms)};
+ async function guncelle(){if(gb.disabled)return;gb.disabled=true;gdur('⏳ Ön İşleyici aranıyor…');
+  try{const istek=Math.random().toString(36).slice(2,10);
+   const cevap=new Promise(res=>{bekleyen.set(istek,res);let t0=Date.now();const tik=setInterval(()=>{const sure=canli()&&Date.now()-P.son<15e3?60e3:4e3;if(Date.now()-t0>sure){clearInterval(tik);bekleyen.delete(istek);res(null)}},500)});
+   say({t:'kim',d:durum()});say({t:'veri-iste',istek});
+   const m=await cevap;let p=m&&m.p;
+   if(m&&!p){gdur('⚠ Ön İşleyici\'de veri yok','hata',6000);toast('Ön İşleyici açık ama henüz hazır verisi yok — orada önce taramayı başlatın');return}
+   if(!m){p=await ortGet('son_paket').catch(()=>null);
+    if(!p){gdur('⚠ Ön İşleyici bulunamadı','hata',6000);toast('Bu tarayıcıda açık Ön İşleyici bulunamadı — açılıyor; açıldıktan sonra düğmeye yeniden basın');window.open(onUrl(),'yb_on_isleyici');return}
+    toast('Ön İşleyici açık değil — en son hazırladığı paket kullanılıyor ('+zm(p.at)+')')}
+   P.paket=p;ui();gdur(`⏳ Güncelleniyor${p.n!=null?` (${p.n} kayıt)`:''}…`);
+   const ok=await al(true);
+   if(ok)gdur('✓ Güncellendi '+new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}),'ok',15000);
+   else{gdur('⚠ Güncellenemedi','hata',8000);if(P.uyari)toast(P.uyari.replace(/<[^>]+>/g,''))}}
+  catch(e){console.warn('r92 güncelle',e);gdur('⚠ Hata','hata',8000)}
+  finally{gb.disabled=false}}
+ gb.onclick=guncelle;window.hkGuncelle=guncelle;
  // --- kanal ---
  ORT.ls.add(m=>{if(!m||m.from!=='on')return;
+  if(m.t==='veri'){P.on=m.d||P.on;P.son=Date.now();const r=bekleyen.get(m.istek);if(r){bekleyen.delete(m.istek);r(m)}return}
   if(m.t==='var'||m.t==='kim'){const ilk=!canli();P.on=m.d||{};P.son=Date.now();if(m.t==='kim')say({t:'var',d:durum()});if(ilk)try{dg('işlem','🔗 Ön İşleyici bu tarayıcıda açık — bağlantı kuruldu')}catch(e){}ui()}
   else if(m.t==='gitti'){P.on=null;ui()}
   else if(m.t==='paket')yeniPaket(m.p,'kanal')});
