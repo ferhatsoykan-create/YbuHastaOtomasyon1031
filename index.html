@@ -569,7 +569,7 @@ let idb;const META=new Map(),CLIN=new Map(),CFG={};
 function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('yb_otomasyon',3);r.onupgradeneeded=()=>{const d=r.result;['pat','meta','clin'].forEach(s=>{if(!d.objectStoreNames.contains(s))d.createObjectStore(s,{keyPath:'prot'})});if(!d.objectStoreNames.contains('cfg'))d.createObjectStore('cfg',{keyPath:'k'});if(!d.objectStoreNames.contains('files'))d.createObjectStore('files',{keyPath:'id'})};r.onblocked=()=>{const e=$('#err');e.style.display='block';e.textContent='⚠ Bu uygulamanın eski bir sürümü başka bir sekmede/pencerede açık ve veritabanı yükseltmesini bekletiyor. Lütfen diğer sekmeyi kapatın — kapatınca otomatik olarak devam edilecek.';try{renderIce()}catch(x){}};
  r.onsuccess=()=>{idb=r.result;idb.onversionchange=()=>{idb.close();const e=$('#err');e.style.display='block';e.textContent='ℹ Uygulamanın yeni bir sürümü başka bir sekmede açıldı. Verilerinizin güvenliği için bu sekmeyi kapatın veya yenileyin (F5).'};$('#err').style.display=$('#err').textContent.startsWith('⚠ Bu uygulamanın eski')?'none':$('#err').style.display;res(idb)};r.onerror=()=>rej(r.error)})}
 const rq=r=>new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.onerror=()=>b(r.error)});
-const os=(s,m)=>idb.transaction(s,m||'readonly').objectStore(s);
+const os=(s,m)=>idb.transaction(s,m||'readonly',m==='readwrite'&&(s==='pat'||s==='meta'||s==='clin')?{durability:'strict'}:undefined).objectStore(s); // r97: hasta kayıtları diske kesin yazılır
 var SVK=()=>{},ARSMISS=null;const dbGet=(s,k)=>{const r=rq(os(s).get(k));return ARSMISS?r.then(v=>v==null&&ARSMISS?ARSMISS(s,k):v):r},dbPut=(s,v)=>{SVK(s,v&&(s==='cfg'?v.k:s==='files'?v.id:v.prot),0);return rq(os(s,'readwrite').put(v))},dbDel=(s,k)=>{SVK(s,k,1);return rq(os(s,'readwrite').delete(k))},dbAll=s=>rq(os(s).getAll()),dbClear=s=>{SVK(s,null,2);return rq(os(s,'readwrite').clear())};
 async function eachPat(fn){for(const k of [...META.keys()]){const p=await dbGet('pat',k);if(p)await fn(p)}}
 const setCfg=(k,v)=>{CFG[k]=v;return dbPut('cfg',{k,v}).catch(()=>{})};
@@ -9431,6 +9431,85 @@ if(window.__HK)window.__HK.jsonKlasoru=1;
   log:(tur,m)=>{try{dg(tur==='uyari'||tur==='donma'?'uyarı':'işlem',m)}catch(e){}try{wdLog(m.replace(/^🛡 Nöbet: /,'nöbet: '))}catch(e){}},
   yer:el=>{const a=document.getElementById('hkbag')||document.getElementById('anon');if(a)a.after(el);else{const t=document.getElementById('top');t&&t.append(el)}}});
 }catch(e){console.error('r96 nöbet',e)}})();
+</script>
+<script>
+/* =====================================================================
+   SÜRÜM 16 · r97 — Yüklenen hasta verisi kaybolmasın
+   Sorun: içe aktarma sürerken hasta sayısı ~2200'e çıkıp program kapanınca yeniden ~1400'den başlıyordu.
+   Neden: (1) tarayıcı veritabanı yazımları "gevşek" (diske hemen işlenmeyen) kipteydi; tarayıcı / bilgisayar
+          çökünce son yazılanlar gidebiliyordu. (2) İçe aktarma, kayıt klasörüne (arşiv) yazımdan çok daha hızlı
+          ilerliyordu; arşive yazılmayı bekleyen yüzlerce hasta birikiyordu. Açılışta tarayıcı veritabanı boş/eksik
+          gelince arşivden yalnız oraya yazılmış olanlar (≈1400) geri geliyordu. (3) Kayıt klasöründe sorun varken
+          her 5–10 dk'da tüm veri (PDF'ler dahil) BELLEKTE tek parça toplanıp masaüstüne yazılıyordu — büyük
+          veride bu tek başına "Hay aksi / Out of Memory" çökmesine yol açar.
+   Çözüm:
+    • pat/meta/clin yazımları {durability:'strict'} (openDB yakınındaki os() içinde).
+    • Arşiv geri basıncı: kayıt klasörüne yazılmayı bekleyen hasta sayısı sınırı (varsayılan 120) aşınca içe
+      aktarma kısa süre bekler, arşiv yetişince sürer. Böylece çökmede en çok birkaç düzine hasta yeniden okunur.
+    • Acil masaüstü yedeği artık kayıt kayıt (akışla) yazılır; bellekte tek dev metin oluşmaz.
+    • Hasta sayısı kaydı: açılışta önceki oturumdan belirgin düşüş görülürse uyarı + tanılama günlüğü.
+   ===================================================================== */
+(function(){try{
+const zz=ms=>new Promise(r=>setTimeout(r,ms));
+const lg=(t,m)=>{try{dg(t,m)}catch(e){}};
+const R=window.HK_KAYIP={bekleme:0,beklemeMs:0,son:''};
+
+/* ---------- 1) Arşiv geri basıncı ---------- */
+const LIM=()=>{const v=+(LS.get('arsGeri')||0);return v>=20?v:120};
+const bekleyen=()=>{let n=0;try{const a=SV.dirty.get('pat');if(a)n+=a.size;const b=SV._D&&SV._D.get('pat');if(b)n+=b.size}catch(e){}return n};
+const yazilir=()=>{try{return !!(SV.dir&&!SV.need&&!SV.err&&!SV.pause&&LS.get('autosave')!=='0'&&typeof SV.dir.queryPermission==='function')}catch(e){return false}};
+let uyarT=0;
+async function geriBasinc(){if(bekleyen()<LIM()||!yazilir())return;
+ const t0=Date.now();R.bekleme++;const hedef=Math.floor(LIM()/2);
+ if(Date.now()-uyarT>60e3){uyarT=Date.now();lg('işlem',`💾 Kayıt klasörüne yazılmayı bekleyen ${bekleyen()} hasta var — içe aktarma arşiv yetişene kadar kısa süre bekliyor (veri kaybını önler)`)}
+ try{const p=$('#pst');if(p)p.dataset.r97='1'}catch(e){}
+ while(bekleyen()>hedef&&yazilir()&&Date.now()-t0<180e3){if(!SV.busy){try{svFlush(false)}catch(e){}}await zz(500)}
+ R.beklemeMs+=Date.now()-t0}
+{const _sp=storePatient;storePatient=async function(){try{await geriBasinc()}catch(e){}return _sp.apply(this,arguments)};try{window.storePatient=storePatient}catch(e){}}
+
+/* İçe aktarma sürerken arşiv yazımı 30 sn yerine en geç 10 sn'de bir (bekleyen varsa) */
+setInterval(()=>{try{if(typeof LOCKED!=='undefined'&&LOCKED)return;if(SV.busy||!yazilir())return;const n=bekleyen();if(n>=10&&Date.now()-(SV.last||0)>10e3)svFlush(false)}catch(e){}},4000);
+
+/* ---------- 2) Akışla acil masaüstü yedeği (bellekte dev metin yok) ---------- */
+async function* parcalar(){for(const k of [...pend.keys()])try{saveClin(k,true)}catch(e){}
+ yield '{"app":"YBOTO","v":3,"acil":1,"at":'+JSON.stringify(new Date().toISOString());
+ for(const s of ['pat','clin','cfg']){yield ',"'+s+'":[';let first=true;const keys=await rq(os(s).getAllKeys());
+  for(let i=0;i<keys.length;i++){const x=await rq(os(s).get(keys[i]));if(!x)continue;if(s==='cfg'&&(SVX.has(x.k)||hasHandle(x.v)))continue;let t;try{t=JSON.stringify(x)}catch(e){continue}yield (first?'':',')+t;first=false;if(i%50===49)await zz(0)}
+  yield ']'}
+ yield ',"files":[';{let first=true;const keys=await rq(os('files').getAllKeys());for(const k of keys){try{const f=await rq(os('files').get(k));if(!f||!f.blob)continue;
+   const d=await new Promise((r,j)=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>j(fr.error);fr.readAsDataURL(f.blob)});
+   yield (first?'':',')+JSON.stringify({id:f.id,prot:f.prot,name:f.name,type:f.type,data:d});first=false}catch(e){}await zz(0)}}
+ yield ']}'}
+deskSave=async function(why,manual){if(DESK.busy||!META.size)return;if(!manual&&Date.now()-DESK.last<10*60e3)return;DESK.busy=true;try{deskUi()}catch(e){}
+ try{const nm=deskName();
+  if(DESK.h&&await ortPerm(DESK.h,'readwrite',manual)){const fh=await DESK.h.getFileHandle(nm,{create:true});const w=await fh.createWritable();let buf='';
+    try{for await(const c of parcalar()){buf+=c;if(buf.length>2e6){await w.write(buf);buf=''}}if(buf)await w.write(buf);await w.close()}catch(e){try{await w.abort()}catch(x){}throw e}
+    const L=[];for await(const [n,x] of DESK.h.entries())if(x.kind==='file'&&/^yb_otomasyon_yedek_ACIL_\d{8}_\d{4}\.json$/.test(n))L.push(n);L.sort().slice(0,-3).forEach(n=>DESK.h.removeEntry(n).catch(()=>{}));
+    DESK.last=Date.now();wdLog(`kayıt yeri sorunlu (${why}) — tam yedek MASAÜSTÜNE yazıldı: ${DESK.h.name}/${nm}`);toast(`🖥 Kayıt yeri sorunlu — yedek masaüstüne kaydedildi (${nm})`)}
+  else if(Date.now()-DESK.lastDl>(manual?10:60)*60e3){/* parçalar küçük Blob'lara dönüştürülür; tarayıcı bunları diske taşıyabilir */
+    const B=[];let buf=[],bl=0;for await(const c of parcalar()){buf.push(c);bl+=c.length;if(bl>4e6){B.push(new Blob(buf));buf=[];bl=0}}if(buf.length)B.push(new Blob(buf));
+    dl(new Blob(B,{type:'application/json'}),nm);DESK.last=DESK.lastDl=Date.now();wdLog(`kayıt yeri sorunlu (${why}) — tam yedek indirildi: ${nm}`);toast(`⬇ Kayıt yeri sorunlu — yedek dosyası indirildi (${nm}). Masaüstüne otomatik yazması için "🖥 Masaüstünü tanıt"a basın.`)}}
+ catch(e){try{wdLog('acil kayıt da yapılamadı: '+(e&&e.message||e))}catch(x){}}finally{DESK.busy=false;try{deskUi()}catch(e){}}};
+
+/* ---------- 3) Hasta sayısı kaydı: önceki oturuma göre düşüş varsa uyar ---------- */
+const SK='hk_hastaSayisi';let onceki=null;try{onceki=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){}
+R.onceki=onceki;
+(async()=>{for(let i=0;i<400&&window.DBREADY!==1&&window.DBREADY!==-1;i++)await zz(250);if(window.DBREADY!==1)return;
+ const simdi=META.size;R.acilis=simdi;
+ if(onceki&&onceki.n>=50&&simdi<onceki.n-Math.max(20,onceki.n*0.03)){
+  let dep='';try{const e=await navigator.storage.estimate();const p=navigator.storage.persisted?await navigator.storage.persisted():'?';dep=` · depolama ${Math.round((e.usage||0)/1048576)}/${Math.round((e.quota||0)/1048576)} MB · kalıcı: ${p}`}catch(e){}
+  const m=`Önceki oturumda ${onceki.n} hasta vardı (${new Date(onceki.at).toLocaleString('tr-TR')}), tarayıcı veritabanı şimdi ${simdi} hasta ile açıldı${dep}. Eksikler kayıt klasöründen (arşiv) kendiliğinden tamamlanıyor; arşivde olmayanlar havuz taramasında yeniden okunur.`;
+  R.son=m;lg('hata','⚠ Hasta sayısı düştü — '+m);
+  setTimeout(()=>{try{const b=document.createElement('div');b.id='r97kayip';b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:5000;max-width:720px;background:#fff7ed;border:2px solid #f97316;border-radius:12px;padding:12px 16px;box-shadow:0 8px 30px rgba(0,0,0,.2);font-size:14px';
+   b.innerHTML='<b>⚠ Önceki oturum beklenmedik kapanmış</b><div style="margin:6px 0">'+m.replace(/</g,'&lt;')+'</div><button class="btn s" id="r97ok">Tamam</button>';document.body.append(b);b.querySelector('#r97ok').onclick=()=>b.remove()}catch(e){}},2500)}
+ setInterval(()=>{try{if(window.DBREADY===1&&META.size)localStorage.setItem(SK,JSON.stringify({n:META.size,at:Date.now(),ars:bekleyen()}))}catch(e){}},10e3);
+ try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
+})();
+
+/* tanılama raporuna ekle */
+try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds();r.push(`Veri kaybı koruması (r97): arşive yazılmayı bekleyen ${bekleyen()} hasta (sınır ${LIM()}) · içe aktarma ${R.bekleme} kez arşivi bekledi (${Math.round(R.beklemeMs/1000)} sn)${R.son?' · '+R.son:''}`);return r}}catch(e){}
+if(window.__HK)window.__HK.kayipKoruma=1;
+}catch(e){console.error('r97 veri kaybı koruması',e)}})();
 </script>
 </body>
 </html>
