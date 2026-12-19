@@ -155,11 +155,157 @@ svg.ch text{fill:var(--mut);font-size:10px}
 #lock .pinerr{color:#dc2626;font-weight:700;min-height:20px}#lock button{background:#0e7490;color:#fff;border:0;border-radius:9px;padding:10px 22px;font-weight:800;font-size:15px;cursor:pointer;width:100%}
 </style>
 <style>#gears{margin-left:auto;flex:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}#gears+#anon{margin-left:6px}@media(prefers-reduced-motion:reduce){#gears{display:none}}</style>
+<style id="ybn-css">
+#ybnrz{border:0;border-radius:999px;padding:6px 11px;font:700 12.5px system-ui,Segoe UI,Arial;cursor:pointer;white-space:nowrap;background:rgba(255,255,255,.18);color:#fff;margin:0 4px}
+#ybnrz.iyi{background:#dcfce7;color:#14532d}#ybnrz.uyari{background:#fde68a;color:#422006}#ybnrz.kotu{background:#dc2626;color:#fff}
+#ybnpan{display:none;position:fixed;top:58px;right:18px;z-index:9100;width:420px;max-width:calc(100vw - 28px);max-height:calc(100vh - 80px);overflow:auto;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:12px 14px;font:13px system-ui,Segoe UI,Arial}
+#ybnpan h4{margin:0 0 6px;font-size:14px}#ybnpan .r{margin:6px 0}#ybnpan .m{color:#64748b;font-size:12px}
+#ybnpan button{margin:4px 6px 0 0;border:1px solid #0e7490;background:#0e7490;color:#fff;border-radius:8px;padding:5px 10px;font:700 12px system-ui,Segoe UI,Arial;cursor:pointer}
+#ybnpan button.g{background:#fff;color:#0e7490}#ybnpan .ol{max-height:190px;overflow:auto;border-top:1px solid #e2e8f0;margin-top:8px;padding-top:6px}
+#ybnpan .ol div{padding:2px 0;border-bottom:1px dashed #f1f5f9}
+#ybnbil{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;border-radius:10px;padding:10px 16px;font:600 13px system-ui,Segoe UI,Arial;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:min(640px,92vw);display:none}
+</style>
+<script data-kim="ana">
+// =====================================================================
+// r96 — 🛡 YB-NÖBET: HERKÜL ↔ ÖN İŞLEYİCİ KARŞILIKLI DENETİM + OTOMATİK YENİLEME
+//  Bu blok İKİ dosyada BİREBİR AYNIDIR (HERKÜL index.html ve on-isleyici/index.html); değişirse ikisinde de aynı
+//  tutulmalı. Hangi uygulama olduğu <script data-kim="ana|on"> özniteliğinden okunur; uygulamaya özgü ayarlar
+//  sayfa sonundaki YBNOBET.kur({...}) çağrısıyla verilir. <head> içindedir → sonraki tüm betiklerin hatalarını görür.
+//  KENDİ KENDİNİ DENETLER (veriyi kaydedip sayfayı yeniler):
+//   • 60 sn içinde 8+ yakalanmamış hata  • görünür sayfa 120 sn+ yanıt vermeyip kendine gelirse (ya da boştayken 10 dk'da 3 kez 30 sn+)
+//   • açılış 90 sn içinde tamamlanamazsa  • uygulamanın kendi "işlem ilerlemiyor" bildirimi (cfg.takildi)
+//  KARŞI TARAFI DENETLER ('yb-nobet' kanalı, 5 sn'de bir nabız + sağlık raporu):
+//   • nabız kesilirse (görünürde 45 sn, arka planda / uykuda 4 dk) → yenileme komutu; pencere erişimi varsa doğrudan yeniler
+//   • karşı taraf sorun bildirirse (takıldı / çok hata / açılamadı) → yenileme komutu (10 dk'da en çok 1)
+//  GÜVENLİK: 30 dk'da en çok 3 otomatik yenileme; aynı hata ya da açılış sorunu yenilemeden hemen sonra yinelenirse
+//  döngüye girmemek için bir daha yenilemez, yalnız uyarır. Olay günlüğü localStorage ybn_<kim>_olay.
+// =====================================================================
+(function(){if(window.YBNOBET)return;
+const cs=document.currentScript;
+const N={kim:(cs&&cs.dataset.kim)||'?',ad:'',esAd:'',id:Math.random().toString(36).slice(2,9),cfg:null,hata:[],donma:[],olay:[],es:new Map(),
+ t0:Date.now(),son:Date.now(),gecikme:0,hazir:false,yeniliyor:false,wref:null,bc:null,durdu:0,ayni:0,rz:null,pan:null};
+const LSG=k=>{try{return localStorage.getItem('ybn_'+N.kim+'_'+k)}catch(e){return null}};
+const LSS=(k,v)=>{try{localStorage.setItem('ybn_'+N.kim+'_'+k,v)}catch(e){}};
+const J=(s,d)=>{try{const v=JSON.parse(s);return v==null?d:v}catch(e){return d}};
+const zm=t=>new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const sn=ms=>Math.round(ms/1000);
+const h=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const guv=f=>{try{return f()}catch(e){return null}};
+N.olay=J(LSG('olay'),[]);if(!Array.isArray(N.olay))N.olay=[];
+function olay(tur,msg){const o={t:Date.now(),tur,msg:String(msg).slice(0,300)};N.olay.unshift(o);if(N.olay.length>40)N.olay.length=40;LSS('olay',JSON.stringify(N.olay));
+ try{N.cfg&&N.cfg.log&&N.cfg.log(tur,'🛡 Nöbet: '+o.msg)}catch(e){}ui()}
+let bilT=null;function bildir(msg,ms){try{let b=document.getElementById('ybnbil');if(!b){if(!document.body)return;b=document.createElement('div');b.id='ybnbil';document.body.appendChild(b)}
+ b.textContent=msg;b.style.display='block';clearTimeout(bilT);bilT=setTimeout(()=>{b.style.display='none'},ms||9000)}catch(e){}}
+function say(m){try{N.bc&&N.bc.postMessage(Object.assign({nobet:1,from:N.kim,id:N.id},m))}catch(e){}}
+// ---- güvenli yenileme ----
+async function yenile(neden,imza,elle){if(N.yeniliyor)return false;const now=Date.now();
+ if(!elle){const on=J(LSG('neden'),null);
+  if(imza&&on&&on.imza===imza&&now-on.t<5*60e3){if(!N.ayni){N.ayni=1;olay('uyari','Aynı sorun yenilemeden sonra da sürüyor — döngüye girmemek için yeniden yenilenmiyor: '+neden);bildir('🛡 '+N.ad+': '+neden+' — otomatik yenileme işe yaramadı, sorun sürerse sayfayı kapatıp açın.',15000)}return false}
+  const r=J(LSG('rl'),[]).filter(t=>now-t<30*60e3);
+  if(r.length>=3){if(!N.durdu){N.durdu=1;olay('uyari','30 dk içinde 3 kez yenilendi — otomatik yenileme duraklatıldı ('+neden+'). Sorun sürerse sayfayı elle yenileyin (F5).');bildir('🛡 '+N.ad+': çok sık yenileme gerekti — otomatik yenileme duraklatıldı. Gerekirse F5 ile yenileyin.',15000)}return false}
+  r.push(now);LSS('rl',JSON.stringify(r))}
+ N.yeniliyor=true;LSS('neden',JSON.stringify({t:now,neden,imza:imza||''}));olay('yenile','Sayfa yenileniyor: '+neden);
+ bildir('🛡 '+neden+' — veriler kaydedilip sayfa yenileniyor, iş kaldığı yerden sürecek…',20000);say({t:'yenileniyor',neden});
+ let kr=true;try{if(N.cfg&&N.cfg.kaydet)kr=await Promise.race([Promise.resolve().then(()=>N.cfg.kaydet(neden)),new Promise(r=>setTimeout(()=>r('sure'),N.cfg.kaydetSure||8000))])}catch(e){kr=false}
+ if(kr===false){N.yeniliyor=false;olay('uyari','Veriler kaydedilemedi — veri kaybı olmasın diye sayfa yenilenmedi ('+neden+')');bildir('🛡 '+neden+' — veriler kaydedilemediği için yenilenmedi. Lütfen “Kaydet”e basıp sayfayı elle yenileyin.',20000);return false}
+ if(kr==='sure')olay('uyari','Kayıt '+sn(N.cfg.kaydetSure||8000)+' sn içinde bitmedi — yazılmış veriler korunur, sayfa yenileniyor');
+ setTimeout(()=>{try{location.reload()}catch(e){}},500);return true}
+// ---- 1) hatalar ----
+const yoksay=(m,f)=>!m||/ResizeObserver|AbortError|^Script error\.?$|user aborted|The operation was aborted|NotAllowedError|showDirectoryPicker|showOpenFilePicker|requestPermission/i.test(m)||/^(chrome|moz|safari)-extension:/i.test(f||'');
+function hataAl(m,f){m=String(m||'');if(yoksay(m,f))return;const now=Date.now();N.hata.push({t:now,im:m.slice(0,120)});N.hata=N.hata.filter(x=>now-x.t<10*60e3);
+ const son=N.hata.filter(x=>now-x.t<60e3);if(son.length<8||N.yeniliyor)return;
+ const say1={};son.forEach(x=>{say1[x.im]=(say1[x.im]||0)+1});const sik=Object.entries(say1).sort((a,b)=>b[1]-a[1])[0][0];
+ yenile(`60 sn içinde ${son.length} hata (${sik.slice(0,70)})`,'hata:'+sik)}
+addEventListener('error',e=>{if(!(e instanceof ErrorEvent))return;hataAl(e.message,e.filename)},true);
+addEventListener('unhandledrejection',e=>{const r=e&&e.reason;if(!r||r.name==='AbortError'||r.name==='NotAllowedError')return;hataAl((r.name?r.name+': ':'')+(r.message||String(r)),'')});
+// ---- 2) donma (ana iş parçacığı yanıtsızlığı) ----
+let gor=!document.hidden;
+setInterval(()=>{const now=Date.now(),gap=now-N.son-1000;N.son=now;const vis=!document.hidden;
+ if(vis&&gor&&gap>3000&&gap<20*60e3){N.gecikme=Math.max(N.gecikme,gap);
+  if(gap>=30e3){N.donma.push(now);N.donma=N.donma.filter(t=>now-t<10*60e3);
+   if(gap>=120e3)yenile(`sayfa ${sn(gap)} sn yanıt vermedi (dondu)`,'');
+   else if(N.donma.length>=3&&!(N.cfg&&N.cfg.mesgul&&guv(N.cfg.mesgul)))yenile(`10 dk içinde ${N.donma.length} kez 30 sn+ dondu`,'');
+   else olay('donma',`sayfa ${sn(gap)} sn yanıt vermedi, kendine geldi`)}}
+ gor=vis},1000);
+// ---- 3) açılış denetimi ----
+const hazirMi=()=>!!(N.cfg&&(!N.cfg.hazirMi||guv(N.cfg.hazirMi)));
+(function acilis(k){setTimeout(()=>{if(hazirMi()){N.hazir=true;return}
+ if(document.readyState==='loading'&&k<8)return acilis(k+1);
+ yenile(N.cfg?'açılış tamamlanamadı (program yüklenirken hata)':'açılış tamamlanamadı (program betikleri çalışmadı)','acilis')},k?30e3:90e3)})(0);
+// ---- 4) önceki oturum ----
+{const p=J(LSG('nabiz'),null),nd=J(LSG('neden'),null);
+ if(nd&&Date.now()-nd.t<3*60e3)setTimeout(()=>olay('bilgi','Sayfa otomatik yenilendi ('+nd.neden+') — kaldığı yerden sürüyor'),1500);
+ else if(p&&!p.temiz&&Date.now()-p.t<20*60e3)setTimeout(()=>olay('uyari','Önceki oturum beklenmedik biçimde kapandı ya da dondu (son nabız '+zm(p.t)+')'),1500)}
+// ---- 5) nabız + karşılıklı denetim ----
+function saglik(){const now=Date.now();const c=N.cfg||{};
+ return{gizli:document.hidden,hata:N.hata.filter(x=>now-x.t<5*60e3).length,gecikme:N.gecikme,hazir:N.hazir||hazirMi(),acik:now-N.t0,
+  mesgul:!!(c.mesgul&&guv(c.mesgul)),takildi:(c.takildi&&guv(c.takildi))||null,yen:N.yeniliyor}}
+try{N.bc=new BroadcastChannel('yb-nobet');N.bc.onmessage=e=>{try{gelen(e.data)}catch(x){console.warn('nöbet',x)}}}catch(e){}
+function gelen(m){if(!m||!m.nobet||m.id===N.id||m.from===N.kim)return;const now=Date.now();
+ let p=N.es.get(m.id);if(!p){if(m.t==='gitti')return;p={id:m.id,ilk:now,son:now};N.es.set(m.id,p);olay('bilgi',(N.esAd||'Karşı program')+' görüldü — karşılıklı denetim başladı')}
+ p.son=now;
+ if(m.t==='nabiz'){p.d=m.d;p.uyku=0;if(p.kayip){p.kayip=0;olay('bilgi',N.esAd+' yeniden yanıt veriyor')}}
+ else if(m.t==='gitti'){N.es.delete(m.id)}
+ else if(m.t==='uyku')p.uyku=1;
+ else if(m.t==='yenileniyor'){p.yen=now;olay('bilgi',N.esAd+' kendini yeniliyor: '+m.neden)}
+ else if(m.t==='yokla')say({t:'nabiz',d:saglik()});
+ else if(m.t==='yenilen'&&(m.hedef===N.id||m.hedef==='*')){olay('uyari',N.esAd+' bu sayfanın yenilenmesini istedi: '+m.neden);yenile(N.esAd+' denetimi: '+m.neden,m.elle?'':'es:'+m.neden,!!m.elle)}
+ ui()}
+function kurtar(p,neden){say({t:'yenilen',hedef:p.id,neden});let ok=false;
+ for(const w of [N.wref,window.opener]){try{if(w&&!w.closed&&w!==window&&w.YBNOBET&&w.YBNOBET.kim!==N.kim){w.location.reload();ok=true;break}}catch(e){}}
+ if(ok){p.yen=Date.now();olay('yenile',`${N.esAd} yanıt vermiyordu (${neden}) — sekmesi buradan yenilendi`)}
+ else{olay('uyari',`${N.esAd} yanıt vermiyor (${neden}) — yenilenmesi istendi. Kendine gelmezse sekmesine geçip F5'e basın ya da 🛡 düğmesinden yeniden açın.`);bildir(`🛡 ${N.esAd} yanıt vermiyor — yenilenmesi istendi.`,10000)}}
+function denetle(){const now=Date.now();
+ for(const p of [...N.es.values()]){const ses=now-p.son,d=p.d||{};
+  if(p.yen&&now-p.yen<120e3)continue;
+  if(ses>30*60e3){N.es.delete(p.id);continue}
+  const sinir=(d.gizli||p.uyku)?240e3:45e3;
+  if(document.hidden&&ses<240e3)continue; // bu sayfanın zamanlayıcıları kısılmış olabilir: yargılama
+  if(ses>sinir){if(!p.kayip){p.kayip=now;kurtar(p,sn(ses)+' sn nabız yok')}continue}
+  if(p.kayip)continue;
+  const neden=d.takildi?String(d.takildi):d.hata>=15?`son 5 dk'da ${d.hata} hata`:(!d.hazir&&d.acik>150e3)?'açılış tamamlanamadı':null;
+  if(neden&&(!p.istek||now-p.istek>10*60e3)){p.istek=now;olay('uyari',`${N.esAd} sorunlu (${neden}) — yenilenmesi istendi`);say({t:'yenilen',hedef:p.id,neden})}}}
+function nabiz(){if(!N.hazir&&hazirMi())N.hazir=true;say({t:'nabiz',d:saglik()});LSS('nabiz',JSON.stringify({t:Date.now(),id:N.id}));N.gecikme=0;denetle();ui()}
+setInterval(nabiz,5e3);setTimeout(()=>say({t:'yokla'}),300);
+addEventListener('pagehide',()=>{say({t:'gitti'});LSS('nabiz',JSON.stringify({t:Date.now(),id:N.id,temiz:1}))});
+document.addEventListener('freeze',()=>say({t:'uyku'}));document.addEventListener('resume',()=>{N.son=Date.now();nabiz()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){N.son=Date.now();gor=false}});
+// karşı programın penceresini tut (yanıt vermezse buradan yenilenebilsin)
+{const _o=window.open;window.open=function(u,n){const w=_o.apply(this,arguments);try{if(w&&/^yb_(herkul|on_isleyici)$/.test(n||''))N.wref=w}catch(e){}return w}}
+// ---- arayüz ----
+function esDurum(){const L=[...N.es.values()];if(!L.length)return{s:'yok',t:`${N.esAd||'Karşı program'} açık değil`};
+ const p=L.sort((a,b)=>b.son-a.son)[0],d=p.d||{};
+ if(p.kayip)return{s:'kotu',t:`${N.esAd} yanıt vermiyor (${sn(Date.now()-p.son)} sn)`};
+ if(p.yen&&Date.now()-p.yen<120e3)return{s:'uyari',t:`${N.esAd} yenileniyor…`};
+ if(d.takildi||d.hata>=5)return{s:'uyari',t:`${N.esAd}: ${d.takildi||d.hata+' hata (5 dk)'}`};
+ return{s:'iyi',t:`${N.esAd} sağlıklı${d.gizli?' (arka planda)':''}`}}
+function ui(){if(!N.rz)return;const e=esDurum(),k=saglik(),kendi=k.hata>=3||k.takildi;
+ N.rz.className=e.s==='kotu'?'kotu':(e.s==='uyari'||kendi)?'uyari':e.s==='iyi'?'iyi':'';
+ N.rz.textContent=e.s==='kotu'?'🛡 '+N.esAd+' yanıtsız':e.s==='iyi'&&!kendi?'🛡 Denetim ✓':'🛡 Denetim';
+ N.rz.title='Karşılıklı denetim — '+e.t+'. Hata ya da donmada sayfa kendiliğinden yenilenir.';if(N.pan&&N.pan.style.display==='block')panUi()}
+function panUi(){const e=esDurum(),k=saglik(),rl=J(LSG('rl'),[]).filter(t=>Date.now()-t<30*60e3).length;
+ N.pan.innerHTML=`<h4>🛡 Karşılıklı denetim ve otomatik yenileme</h4>
+ <div class="r"><b>${h(N.ad)}</b> (bu sayfa): ${k.takildi?'<b style="color:#b45309">'+h(k.takildi)+'</b>':k.hata?`<b style="color:#b45309">son 5 dk'da ${k.hata} hata</b>`:'<b style="color:#15803d">● sağlıklı</b>'}${k.mesgul?' · çalışıyor':' · boşta'}</div>
+ <div class="r"><b>${h(N.esAd)}</b>: <b style="color:${e.s==='kotu'?'#dc2626':e.s==='uyari'?'#b45309':e.s==='iyi'?'#15803d':'#64748b'}">${h(e.t)}</b></div>
+ <div class="m">Hata, donma ya da yanıtsızlıkta veriler kaydedilip sayfa kendiliğinden yenilenir, iş kaldığı yerden sürer. İki program birbirini 5 sn'de bir yoklar. Son 30 dk'da otomatik yenileme: ${rl}/3.</div>
+ <div><button id="ybnby" class="g">↻ Bu sayfayı yenile</button>${N.es.size?`<button id="ybnes" class="g">↻ ${h(N.esAd)}'i yenile</button>`:''}${N.cfg&&N.cfg.esUrl?`<button id="ybnac" class="g">↗ ${h(N.esAd)}'i aç</button>`:''}</div>
+ <div class="ol">${N.olay.length?N.olay.slice(0,15).map(o=>`<div><span class="m">${new Date(o.t).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> ${o.tur==='uyari'||o.tur==='donma'?'⚠':o.tur==='yenile'?'↻':'•'} ${h(o.msg)}</div>`).join(''):'<span class="m">Olay yok — her şey yolunda.</span>'}</div>`;
+ const q=s=>N.pan.querySelector(s);
+ q('#ybnby').onclick=()=>yenile('elle yenileme','',true);
+ if(q('#ybnes'))q('#ybnes').onclick=()=>{for(const p of N.es.values())say({t:'yenilen',hedef:p.id,neden:'elle istendi',elle:1});bildir('↻ '+N.esAd+'\'e yenileme komutu gönderildi',5000)};
+ if(q('#ybnac'))q('#ybnac').onclick=()=>window.open(N.cfg.esUrl(),N.kim==='ana'?'yb_on_isleyici':'yb_herkul')}
+function kurUi(){if(N.rz||!document.body)return;const b=document.createElement('button');b.type='button';b.id='ybnrz';N.rz=b;
+ const p=document.createElement('div');p.id='ybnpan';N.pan=p;document.body.appendChild(p);
+ b.onclick=e=>{e.stopPropagation();const a=p.style.display==='block';p.style.display=a?'none':'block';if(!a){say({t:'yokla'});panUi()}};
+ document.addEventListener('click',e=>{if(p.style.display==='block'&&!p.contains(e.target)&&e.target!==b)p.style.display='none'});
+ const yer=()=>{if(b.isConnected)return;try{N.cfg.yer?N.cfg.yer(b):document.body.prepend(b)}catch(e){}};yer();setInterval(yer,5e3);ui()}
+window.YBNOBET={get kim(){return N.kim},get id(){return N.id},yenile:(neden,elle)=>yenile(neden||'elle yenileme','',elle!==false),olay,saglik,
+ kur(cfg){N.cfg=cfg||{};N.ad=N.cfg.ad||N.kim;N.esAd=N.cfg.esAd||'Karşı program';if(hazirMi())N.hazir=true;
+  if(document.readyState==='loading')addEventListener('DOMContentLoaded',kurUi);else kurUi();nabiz()},_N:N};
+})();
+</script>
 </head>
 <body>
-<div id="lock"><div class="pinbox"><div style="font-size:44px">🏥</div><h2>HERKÜL v16</h2><div style="color:#64748b;font-size:13px">Yoğun bakım hasta verileri — yetkili kullanıcı girişi</div>
-<input type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="Giriş PIN'i" placeholder="••••"><div class="pinerr"></div><button data-ok>🔓 Giriş</button>
-<div style="color:#94a3b8;font-size:11px;margin-top:12px">5 dakika işlem yapılmazsa ekran koruyucu açılır ve yeniden PIN istenir.</div></div></div>
 <div id="err"></div>
 <div id="top">
  <h1>🏥 HERKÜL<small>v3 · e-Dosya PDF işleme</small></h1>
@@ -2092,7 +2238,7 @@ function unlockScreen(){LOCKED=false;const l=$('#lock');if(l)l.remove();resetIdl
 document.addEventListener('keydown',e=>{if(LOCKED&&!e.target.closest('.pinbox')){e.stopPropagation();e.preventDefault()}},true);
 
 // ---------------- EKRAN KORUYUCU ----------------
-function resetIdle(){clearTimeout(idleT);if(LOCKED)return;idleT=setTimeout(startSS,IDLE_MS)}
+function resetIdle(){clearTimeout(idleT)} // r96: ekran koruyucu kaldırıldı (kişinin isteği) — startSS artık kendiliğinden açılmaz
 ['mousemove','mousedown','keydown','wheel','touchstart','scroll'].forEach(ev=>document.addEventListener(ev,()=>{if(!SSON)resetIdle()},{passive:true,capture:true}));
 let SSON=false,SSRAF=null,SSINT=null;
 const BEDS=[
@@ -9202,6 +9348,89 @@ const basla=async()=>{ui();for(let i=0;i<600&&((typeof LOCKED!=='undefined'&&LOC
 if(document.readyState==='loading')addEventListener('DOMContentLoaded',()=>basla().catch(e=>console.warn('r95 açılış',e)));else basla().catch(e=>console.warn('r95 açılış',e));
 if(window.__HK)window.__HK.jsonKlasoru=1;
 }catch(e){console.error('r95 JSON klasörü',e)}})();
+</script>
+<script>
+// =====================================================================
+// r96 — 📒 YÜKLEME KAYDI: tanıtılan klasörler ve yüklenen dosyalar unutulmaz (kapatıp açınca hatırlanır)
+//  • Klasör seç / dosya seç / sürükle-bırak ile başlatılan her işin klasör ya da dosya TUTAMACI kalıcı olarak
+//    IndexedDB'de (cfg › ykKaynak) saklanır: adı, türü, ilk ve son yükleme, kaç kez, son işte kaç dosya.
+//    Kayıttan tek tıkla yeniden yüklenebilir (önceden işlenmiş dosyalar her zamanki gibi atlanır) ya da unutulabilir.
+//  • Her içe aktarma (elle, havuz taraması, Ön İşleyici paketi, JSON klasörü) olay olarak yazılır (cfg › ykOlay, son 300):
+//    zaman, kaynak, dosya sayısı, toplam boyut, örnek dosya adları, kaç yeni hasta eklendiği, hata.
+//  • Veriler yalnız bu bilgisayardaki tarayıcı veritabanındadır; tarayıcıdan kalıcı depolama izni istenir (silinmesin).
+//  Açılış PIN'i ve ekran koruyucu r96'da kaldırıldı (silme ve kişisel veri içeren indirmelerdeki PIN'ler duruyor).
+// =====================================================================
+(()=>{try{
+ const YK={L:[],O:[],ok:false,is:null,isN:0,isK:[],t:0};
+ const bekle=ms=>new Promise(r=>setTimeout(r,ms));
+ const zm=t=>t?new Date(t).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+ const boy=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?(b/1e6).toFixed(1)+' MB':b>=1e3?Math.round(b/1e3)+' KB':(b||0)+' B';
+ async function yukle(){for(let i=0;i<400&&(typeof idb==='undefined'||!idb);i++)await bekle(500);
+  try{const a=await dbGet('cfg','ykKaynak');YK.L=(a&&a.v)||[]}catch(e){}try{const b=await dbGet('cfg','ykOlay');YK.O=(b&&b.v)||[]}catch(e){}YK.ok=true;kart()}
+ function yaz(){clearTimeout(YK.t);YK.t=setTimeout(async()=>{if(!YK.ok)return;try{await dbPut('cfg',{k:'ykKaynak',v:YK.L});await dbPut('cfg',{k:'ykOlay',v:YK.O})}catch(e){console.warn('r96 kayıt',e)}kart()},400)}
+ async function bul(hd){for(const k of YK.L){try{if(k.h&&k.h.kind===hd.kind&&k.h.name===hd.name&&await k.h.isSameEntry(hd))return k}catch(e){}}return null}
+ // --- iş kaydedildikçe kaynak tutamaçlarını kalıcı listeye al ---
+ async function isGor(job){if(!YK.ok)return;const now=Date.now();
+  if(job&&job.src&&job.src.length){YK.isN=job.n||YK.isN;if(YK.is===job.id)return;YK.is=job.id;YK.isN=job.n||0;YK.isK=[];
+   for(const s of job.src){const hd=s&&s.h;if(!hd||!hd.kind)continue;let k=await bul(hd);
+    if(!k){k={id:Math.random().toString(36).slice(2,10),ad:hd.name,tur:hd.kind==='directory'?'klasör':'dosya',txt:!!job.txt,h:hd,ilk:now,son:now,kez:1,durum:'yükleniyor',n:0};YK.L.unshift(k)}
+    else{k.son=now;k.kez=(k.kez||0)+1;k.durum='yükleniyor';k.txt=!!job.txt}YK.isK.push(k.id)}
+   if(YK.L.length>200)YK.L.length=200;yaz()}
+  else if(YK.is){for(const k of YK.L)if(YK.isK.includes(k.id)){k.durum='bitti';k.bitis=now;k.n=YK.isN||k.n}YK.is=null;YK.isK=[];yaz()}}
+ {const _js=jobSave;jobSave=async function(){const r=await _js.apply(this,arguments);try{await isGor(IMPJOB)}catch(e){console.warn('r96 iş',e)}return r}}
+ // --- her içe aktarma bir olay ---
+ function olay(o){const s=YK.O[0];if(s&&o.kaynak==='havuz'&&s.kaynak==='havuz'&&o.at-s.at<10*60e3){s.n+=o.n;s.boyut+=o.boyut;s.hasta+=o.hasta;s.sure=(o.at+o.sure)-s.at;if(o.hata)s.hata=o.hata}
+  else{YK.O.unshift(o);if(YK.O.length>300)YK.O.length=300}yaz()}
+ {const _imf=window.importFiles;let D=0;
+  window.importFiles=async function(list,opt){if(D>0)return _imf.apply(this,arguments);D++;const A=[...(list||[])];const t0=Date.now(),n0=typeof META!=='undefined'?META.size:0;let hata='';
+   try{return await _imf.apply(this,arguments)}catch(e){hata=String(e&&e.message||e).slice(0,140);throw e}
+   finally{D--;try{if(A.length)olay({at:t0,sure:Date.now()-t0,kaynak:opt&&opt.pool?'havuz':(typeof IMPJOB!=='undefined'&&IMPJOB)?'klasör/dosya işi':'elle / paket',n:A.length,
+     boyut:A.reduce((s,f)=>s+(f&&f.size||0),0),ornek:A.slice(0,3).map(f=>f&&(f.webkitRelativePath||f.name)||'?'),hasta:Math.max(0,(typeof META!=='undefined'?META.size:0)-n0),hata})}catch(e){}}}}
+ // --- kart: İçe Aktar sekmesinde ---
+ const hatirlanan=()=>{const L=[];const ek=(ad,hd)=>{if(hd)L.push([ad,hd.name||String(hd)])};
+  try{ek('PDF havuzu',POOL.h)}catch(e){}try{ek('Arşiv / kayıt klasörü',SV.dir)}catch(e){}try{ek('TXT klasörü',WF.txt);ek('PDF klasörü',WF.pdf)}catch(e){}
+  try{const j=window.JK_API&&JK_API.durum&&JK_API.durum();if(j&&(j.name||j.ad))L.push(['JSON klasörü',j.name||j.ad])}catch(e){}return L};
+ function kart(){const v=document.getElementById('v_ice');if(!v)return;let c=document.getElementById('ykc');
+  if(!c){c=document.createElement('div');c.className='card';c.id='ykc';const w=document.getElementById('wdc');w?w.after(c):v.append(c)}
+  const H=hatirlanan();
+  c.innerHTML=`<h3>📒 Yüklenen klasör ve dosyalar — kalıcı kayıt</h3>
+  <div class="sm muted" style="margin-bottom:6px">Tanıttığınız klasörler ve yüklediğiniz dosyalar bu bilgisayarda kayıtlıdır; program kapatılıp açılınca hatırlanır. Tarayıcı güvenliği gereği klasörlere erişim her açılışta bir tıklamayla onaylanır (Chrome'da “her ziyarette izin ver” seçilirse sormaz).</div>
+  <div class="sm"><b>Hatırlanan klasörler:</b> ${H.length?H.map(([a,n])=>`${esc(a)}: <b>${esc(n)}</b>`).join(' · '):'<span class="muted">henüz yok</span>'} <button class="btn s g" id="ykizin">🔓 Erişimi aç</button></div>
+  <div class="sm" style="margin-top:8px"><b>Yüklenen klasör / dosyalar (${YK.L.length}):</b></div>
+  <div style="max-height:220px;overflow:auto">${YK.L.length?`<table class="sm" style="width:100%;border-collapse:collapse"><tr style="text-align:left"><th>Ad</th><th>Tür</th><th>İlk</th><th>Son</th><th>Kez</th><th>Durum</th><th></th></tr>${YK.L.map(k=>`<tr style="border-top:1px solid #e2e8f0"><td>${k.tur==='klasör'?'📁':'📄'} ${esc(k.ad)}</td><td>${k.tur}${k.txt?' · TXT':''}</td><td>${zm(k.ilk)}</td><td>${zm(k.son)}</td><td>${k.kez||1}</td><td>${esc(k.durum||'')}${k.n?` · ${k.n} dosya`:''}</td><td style="white-space:nowrap"><button class="btn s g" data-yk="y:${k.id}" title="Yeniden yükle (işlenmişler atlanır)">↻</button><button class="btn s g" data-yk="s:${k.id}" title="Kayıttan çıkar (hasta verisi silinmez)">✕</button></td></tr>`).join('')}</table>`:'<span class="sm muted">Henüz kayıt yok — klasör ya da dosya yükledikçe burada listelenir.</span>'}</div>
+  <div class="sm" style="margin-top:8px"><b>Son yüklemeler:</b></div>
+  <div class="sm" style="max-height:160px;overflow:auto">${YK.O.length?YK.O.slice(0,40).map(o=>`<div>${zm(o.at)} · ${esc(o.kaynak)} · ${o.n} dosya (${boy(o.boyut)})${o.hasta?` · <b>+${o.hasta} hasta</b>`:''}${o.hata?` · <span style="color:#b91c1c">hata: ${esc(o.hata)}</span>`:''} <span class="muted">${esc((o.ornek||[]).join(', ')).slice(0,120)}${o.n>3?'…':''}</span></div>`).join(''):'<span class="muted">Henüz yükleme yok.</span>'}</div>`;
+  const iz=c.querySelector('#ykizin');if(iz)iz.onclick=async()=>{try{await permAll(true)}catch(e){}toast('🔓 Klasör erişimi istendi')};
+  c.querySelectorAll('[data-yk]').forEach(b=>b.onclick=async()=>{const [t,id]=b.dataset.yk.split(':');const k=YK.L.find(x=>x.id===id);if(!k)return;
+   if(t==='s'){if(!await askYN(`“${k.ad}” yükleme kaydından çıkarılsın mı? (İşlenmiş hasta verileri silinmez.)`))return;YK.L=YK.L.filter(x=>x!==k);yaz();return}
+   if(typeof JOBRUN!=='undefined'&&JOBRUN)return toast('⏳ Süren bir yükleme var — bitince yeniden deneyin');
+   if(!k.h||!(await ortPerm(k.h,'read',true)))return toast('Erişim verilmedi — klasör/dosya taşınmış ya da silinmiş olabilir');
+   toast('↻ '+k.ad+' yeniden yükleniyor (işlenmiş dosyalar atlanır)');jobStart([{h:k.h}],!!k.txt)})}
+ {const _ri=window.renderIce;window.renderIce=function(){const r=_ri.apply(this,arguments);try{kart()}catch(e){}return r}}
+ yukle();
+ // tarayıcı veritabanı kalıcı olsun (disk dolunca silinmesin)
+ (async()=>{try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}})();
+ window.YK_API={kaynaklar:()=>YK.L,olaylar:()=>YK.O,ciz:kart};
+}catch(e){console.error('r96 yükleme kaydı',e)}})();
+</script>
+<script>
+// r96 — 🛡 Nöbet ayarları (HERKÜL): karşılıklı denetim + otomatik yenileme (modül <head> içinde, iki dosyada aynı)
+(()=>{try{if(!window.YBNOBET)return;
+ YBNOBET.kur({ad:'HERKÜL',esAd:'Ön İşleyici',
+  esUrl:()=>/github\.io$/.test(location.hostname)?location.origin+'/1071.makale.veri.madenciligi/on-isleyici/':/herkul\.html$/i.test(location.pathname)?'yb_on_isleyici.html':'on-isleyici/',
+  hazirMi:()=>typeof window.importFiles==='function'&&typeof META!=='undefined'&&!!document.getElementById('top')&&!!window.YK_API,
+  mesgul:()=>!!((typeof BUSY!=='undefined'&&BUSY)||(typeof POOL!=='undefined'&&POOL.scanning)||(typeof JOBRUN!=='undefined'&&JOBRUN)),
+  takildi:()=>{const busy=(typeof BUSY!=='undefined'&&BUSY)||(typeof POOL!=='undefined'&&POOL.scanning)||(typeof JOBRUN!=='undefined'&&JOBRUN);
+   return busy&&typeof WD!=='undefined'&&Date.now()-WD.last>15*60e3?'içe aktarma 15 dk ilerlemiyor':null},
+  kaydetSure:120e3,
+  // yenilemeden önce: açık notlar + arşiv klasörüne yazılmamış hasta kayıtları arşiv klasörüne yazılır (hasta kayıtları zaten tarayıcı veritabanında kalıcıdır)
+  kaydet:async()=>{try{await saveAll(true)}catch(e){return false}
+   try{if(typeof SV!=='undefined'&&SV.dir&&!SV.need&&typeof svFlush==='function'){for(let i=0;i<200&&SV.busy;i++)await new Promise(r=>setTimeout(r,500));
+    for(let k=0;k<2&&svDirtyN();k++)await svFlush(false)}}catch(e){console.warn('r96 arşiv yazımı',e)}
+   try{if((typeof POOL!=='undefined'&&POOL.scanning)||(typeof IMPJOB!=='undefined'&&IMPJOB)){sessionStorage.setItem('ybo_wdtok',String(Date.now()+3*60e3));sessionStorage.setItem('ybo_wdres',POOL.scanning?'pool':'job')}}catch(e){}return true},
+  log:(tur,m)=>{try{dg(tur==='uyari'||tur==='donma'?'uyarı':'işlem',m)}catch(e){}try{wdLog(m.replace(/^🛡 Nöbet: /,'nöbet: '))}catch(e){}},
+  yer:el=>{const a=document.getElementById('hkbag')||document.getElementById('anon');if(a)a.after(el);else{const t=document.getElementById('top');t&&t.append(el)}}});
+}catch(e){console.error('r96 nöbet',e)}})();
 </script>
 </body>
 </html>
