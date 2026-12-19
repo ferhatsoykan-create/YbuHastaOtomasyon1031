@@ -9049,5 +9049,159 @@ if(window.__HK)window.__HK.y210=Y210_STUDIES.length;
   PQP=null;window.PQV++;prog();if(typeof VIEW!=='undefined'&&VIEW==='cal'&&!STSEL)renderCal()})().catch(e=>console.warn('r89 PDF sayımı',e));
 }catch(e){console.error('r89 doluluk',e)}})();
 </script>
+<style>
+#jkbtn{border:0;border-radius:8px;padding:6px 11px;font:800 12.5px system-ui,Segoe UI,Arial;cursor:pointer;white-space:nowrap;background:rgba(255,255,255,.16);color:#fff}
+#jkbtn.on{background:#22c55e;color:#052e16}#jkbtn.is{background:#fbbf24;color:#422006}
+#jkbtn.izin{background:#f97316;color:#fff;animation:jkNabiz 1.6s ease-in-out infinite}
+@keyframes jkNabiz{0%,100%{box-shadow:0 0 0 0 rgba(249,115,22,.7)}50%{box-shadow:0 0 0 7px rgba(249,115,22,0)}}
+@media (max-width:1250px){#jkbtn{font-size:11px;padding:5px 8px}}
+.jkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
+.jkg div{border:1px solid #e2e8f0;border-radius:8px;padding:6px 9px;background:#f8fafc}.jkg b{display:block;font-size:17px}
+.jkt{width:100%;border-collapse:collapse;font-size:12px}.jkt td{padding:3px 6px;border-bottom:1px solid #f1f5f9}
+</style>
+<script>
+// =====================================================================
+// r95 (2026-12-19) — 📂 JSON KLASÖRÜ İZLEME
+//  • Bir "JSON klasörü" tanıtılır (Chrome / Edge klasör erişimi; seçim tarayıcıda hatırlanır).
+//  • Klasör (alt klasörler dahil) belirli aralıklarla kendiliğinden kontrol edilir; içindeki JSON yedekleri
+//    (Ön İşleyici paketleri herkul_veri_* / herkul_aktarim_*, HERKÜL yedekleri YBOTO, tek kayıt .ybj …)
+//    mevcut İçe Aktar yoluyla veritabanına yüklenir.
+//  • Yüklenen her dosya için yol + boyut + tarih ve içerik parmak izi saklanır (IndexedDB cfg › jkSig):
+//    değişmemiş dosya bir daha açılmaz; aynı içerik başka adla / başka klasöre kopyalansa da yeniden yüklenmez.
+//    Dosya değişirse (ör. Ön İşleyici günlük dosyayı büyüttüyse) yeniden okunur ve yalnız yeni kayıtlar alınır
+//    (önceden işlenmiş kayıtlar zaten satır satır atlanır).
+//  • Hâlâ yazılmakta olan dosya (son 20 sn içinde değişmiş) beklenir; okunamayan dosya en çok 5 kez yeniden denenir.
+//  • _ ya da . ile başlayan klasörler/dosyalar (_birlestirildi, _hazir, _index.json …) atlanır.
+// =====================================================================
+(()=>{try{
+const JK={h:null,name:'',need:false,busy:false,last:0,msg:'',sig:null,timer:0,next:0,st:{top:0,yuk:0,ayni:0,yab:0,bek:0,hata:0,tekrar:0}};
+const ARAL={30:'30 saniyede bir',60:'Dakikada bir',300:'5 dakikada bir',900:'15 dakikada bir',3600:'Saatte bir'};
+const aral=()=>{const v=+(LS.get('jkAral')||60);return ARAL[v]?v:60};
+const izle=()=>LS.get('jkIzle')!=='0';
+const MAXDENE=5,OLGUN=20e3;
+const zm=t=>t?new Date(t).toLocaleString('tr-TR').slice(0,16):'—';
+const e_=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// --- yüklenenler kaydı: p[yol]={s:'boyut|tarih',fp,at,dur,tur,n,dene,err} · fp[parmakİzi]={k,at} ---
+async function sig(){if(JK.sig)return JK.sig;let v=null;try{v=((await dbGet('cfg','jkSig'))||{}).v}catch(e){}JK.sig=v&&v.p&&v.fp?v:{p:{},fp:{}};return JK.sig}
+async function sigSave(){try{await dbPut('cfg',{k:'jkSig',v:JK.sig})}catch(e){console.warn('r95 JSON klasörü kaydı yazılamadı',e)}}
+// --- içerik parmak izi (dosya adından bağımsız): küçük dosyada tamamı, büyükte baş + orta + son 1 MB ---
+const fnv=(u,h)=>{h=(h>>>0)||0x811c9dc5;for(let i=0;i<u.length;i++){h^=u[i];h=Math.imul(h,16777619)}return h>>>0};
+async function parmak(f){const S=f.size,M=1<<20,rd=async(a,b)=>new Uint8Array(await f.slice(Math.max(0,a),Math.min(S,b)).arrayBuffer());
+ if(S<=4*M){const u=await rd(0,S);return S+':'+fnv(u).toString(36)+':'+fnv(u,0x9e3779b9).toString(36)}
+ const a=await rd(0,M),m=await rd(Math.floor(S/2)-M/2,Math.floor(S/2)+M/2),z=await rd(S-M,S);return S+':'+fnv(a).toString(36)+':'+fnv(m).toString(36)+':'+fnv(z).toString(36)}
+// --- klasördeki JSON dosyalarını topla ---
+async function topla(){const out=[];
+ const walk=async(d,base,dep)=>{for await(const [n,ch] of d.entries()){
+  if(ch.kind==='directory'){if(dep<8&&!/^[_.]/.test(n))await walk(ch,base+n+'/',dep+1)}
+  else if(/\.(json|ybj)$/i.test(n)&&!/^[_.~]/.test(n)){try{const f=await ch.getFile();try{Object.defineProperty(f,'webkitRelativePath',{value:base+n,configurable:true})}catch(e){f._path=base+n}out.push(f)}catch(e){}}}};
+ await walk(JK.h,JK.h.name+'/',0);return out}
+const yol=f=>f.webkitRelativePath||f._path||f.name;
+async function izin(sor){if(!JK.h)return false;let p='prompt';try{p=await JK.h.queryPermission({mode:'read'});if(p!=='granted'&&sor)p=await JK.h.requestPermission({mode:'read'})}catch(e){}
+ JK.need=p!=='granted';if(JK.need)JK.msg='Tarayıcı, sayfa yeniden açılınca klasör iznini ister: “🔓 İzin ver”e basın (Chrome\'da “Her ziyarette izin ver” seçilirse bir daha sorulmaz).';return!JK.need}
+function sayac(S,L){const st={top:L?L.length:JK.st.top,yuk:0,ayni:0,yab:0,bek:JK.st.bek,hata:0,tekrar:0};
+ const varY=L?new Set(L.map(yol)):null;for(const [k,o] of Object.entries(S.p)){if(varY&&!varY.has(k))continue;if(o.dur==='yuklendi')st.yuk++;else if(o.dur==='ayni')st.ayni++;else if(o.dur==='yabanci')st.yab++;else if(o.dur==='hata')st.hata++;else if(o.dur==='tekrar')st.tekrar++}
+ return st}
+// --- tarama: yeni / değişmiş JSON'ları veritabanına yükle ---
+async function tara(elle){if(JK.busy||!JK.h)return;if(typeof LOCKED!=='undefined'&&LOCKED)return;
+ if(!await izin(!!elle)){ui();return}
+ if(!elle&&((typeof BUSY!=='undefined'&&BUSY)||(typeof POOL!=='undefined'&&POOL.scanning))){JK.msg='Başka bir işlem sürüyor — bitince kontrol edilecek.';ui();return}
+ JK.busy=true;JK.msg='🔎 Klasör kontrol ediliyor…';ui();const S=await sig();let yeni=0,bek=0,hataN=0;const t0=Date.now();
+ try{const L=await topla();const aday=[];
+  for(const f of L){const k=yol(f),s=f.size+'|'+f.lastModified,o=S.p[k];
+   if(o&&o.s===s){if(o.dur!=='tekrar')continue;if((o.dene||0)>=MAXDENE){o.dur='hata';continue}}
+   if(Date.now()-f.lastModified<OLGUN){bek++;continue}
+   aday.push({f,k,s,o})}
+  JK.st.bek=bek;
+  // en yeni dosya önce: aynı kayıt birden çok dosyada varsa en günceli alınır, eskilerdeki tekrarlar atlanır
+  aday.sort((a,b)=>b.f.lastModified-a.f.lastModified);
+  let i=0;
+  for(const a of aday){i++;let fp='';try{fp=await parmak(a.f)}catch(e){}
+   const es=fp&&S.fp[fp];
+   if(es&&es.k!==a.k){S.p[a.k]={s:a.s,fp,at:Date.now(),dur:'ayni',es:es.k};await sigSave();continue}
+   if(es&&a.o&&a.o.fp===fp&&a.o.dur==='yuklendi'){a.o.s=a.s;await sigSave();continue} // yalnız tarihi değişmiş (kopyalama / eşitleme)
+   let tur='';try{tur=await YBJSON.kind(a.f)}catch(e){}
+   if(!tur&&/\.ybj$/i.test(a.f.name))tur='ybj';
+   if(!tur||tur==='index'){S.p[a.k]={s:a.s,fp,at:Date.now(),dur:'yabanci',tur};if(fp)S.fp[fp]={k:a.k,at:Date.now()};await sigSave();continue}
+   for(let w=0;typeof BUSY!=='undefined'&&BUSY&&w<2400;w++)await wait(500);
+   JK.msg=`⏳ ${i}/${aday.length} · ${a.f.name} veritabanına yükleniyor…`;ui();
+   const r0=window.HK_SON_RAPOR&&HK_SON_RAPOR.at;let err='',n=null,kismi=false;
+   // otomatik yüklemede pencere (alert) çıkıp programı durdurmasın: uyarılar işlem kutusuna yazılır
+   const _al=window.alert;window.alert=m=>{try{dg('uyarı','📂 JSON klasörü: '+m)}catch(x){}};
+   try{if(typeof pdfjsLib==='undefined'&&tur!=='yedek')throw new Error('pdf.js yüklenemedi (internet / kütüphane)');
+    await window.importFiles([a.f],{quiet:true,stay:true,jsonKlasoru:true});
+    const R=window.HK_SON_RAPOR;if(R&&R.at!==r0){n=R.iceAlinan;kismi=(R.okunamayan||0)>0||(R.kesik||0)>0}}
+   catch(e){err=(e&&e.message)||String(e);console.warn('r95 JSON klasörü',a.f.name,e)}
+   finally{window.alert=_al}
+   if(err||kismi){const dene=((a.o&&a.o.s===a.s&&a.o.dene)||0)+1;S.p[a.k]={s:a.s,fp,at:Date.now(),dur:dene>=MAXDENE?'hata':'tekrar',tur,n,dene,err:err||'bazı kayıtlar okunamadı'};hataN++}
+   else{S.p[a.k]={s:a.s,fp,at:Date.now(),dur:'yuklendi',tur,n};if(fp)S.fp[fp]={k:a.k,at:Date.now()};yeni++}
+   await sigSave()}
+  JK.st=sayac(S,L);JK.last=Date.now();
+  JK.msg=yeni||hataN?`✓ ${yeni} yeni / değişmiş JSON yüklendi${hataN?` · ⚠ ${hataN} dosya okunamadı (sonra yeniden denenecek)`:''} · ${Math.round((Date.now()-t0)/1000)} sn`:bek?`⏳ ${bek} dosya yeni yazılmış / hâlâ yazılıyor — bir sonraki kontrolde yüklenecek`:`✓ Yeni JSON yok — ${JK.st.top} dosyanın tamamı daha önce işlendi`;
+  if(yeni){try{await autoMerge(false)}catch(e){}try{navRefresh();renderStat()}catch(e){}
+   const m=`📂 JSON klasörü: ${yeni} yeni / değişmiş dosya veritabanına yüklendi`;toast(m);try{dg('işlem',m)}catch(e){}}
+  if(hataN)try{dg('uyarı',`📂 JSON klasörü: ${hataN} dosya okunamadı — ${MAXDENE} kereye kadar yeniden denenecek`)}catch(e){}}
+ catch(e){JK.msg='⚠ Klasör okunamadı: '+((e&&e.message)||e);console.warn('r95 tarama',e)}
+ finally{JK.busy=false;ui();if(elle||yeni)kartTazele()}}
+// --- zamanlayıcı ---
+function plan(){clearTimeout(JK.timer);JK.next=0;if(!JK.h||!izle())return ui();JK.next=Date.now()+aral()*1000;
+ JK.timer=setTimeout(async()=>{try{await tara(false)}catch(e){console.warn('r95',e)}finally{plan()}},aral()*1000);ui()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&JK.h&&izle()&&JK.next&&Date.now()>JK.next+5e3)plan()});
+async function sec(){if(!window.showDirectoryPicker){alert('Bu tarayıcı klasör erişimini desteklemiyor — Chrome ya da Edge kullanın.');return}
+ try{const h=await window.showDirectoryPicker({mode:'read',id:'ybjson'});await kur(h)}catch(e){if(e.name!=='AbortError')alert('Klasör seçilemedi: '+e.message)}}
+async function kur(h){JK.h=h;JK.name=h.name;JK.need=false;try{await dbPut('cfg',{k:'jkH',v:h})}catch(e){}LS.set('jkIzle','1');try{dg('işlem',`📂 JSON klasörü tanıtıldı: ${h.name}`)}catch(e){}ui();kartTazele();await tara(true);plan()}
+async function sifirla(){const S=await sig();S.p={};S.fp={};await sigSave();JK.st={top:JK.st.top,yuk:0,ayni:0,yab:0,bek:0,hata:0,tekrar:0};try{dg('işlem','📂 JSON klasörü: yüklenenler listesi sıfırlandı — dosyalar yeniden okunacak (veritabanındaki kayıtlar yine atlanır)')}catch(e){}tara(true)}
+// --- arayüz: üst çubukta düğme + ayrıntı penceresi ---
+const btn=document.createElement('button');btn.id='jkbtn';btn.type='button';
+btn.onclick=async()=>{if(JK.h&&JK.need){if(await izin(true)){ui();tara(true);plan();return}}panel()};
+const yer=()=>{if(btn.isConnected)return;const g=document.getElementById('hkguncel'),h=document.querySelector('#top h1');if(g)g.after(btn);else if(h)h.after(btn)};
+function ui(){yer();
+ if(!JK.h){btn.className='';btn.textContent='📂 JSON klasörü';btn.title='JSON yedeklerinin biriktiği klasörü tanıtın: içindeki JSON\'lar kendiliğinden veritabanına yüklenir'}
+ else if(JK.need){btn.className='izin';btn.textContent='🔓 JSON klasörü izni';btn.title='Tarayıcı klasör iznini yeniden istiyor — tıklayın'}
+ else if(JK.busy){btn.className='is';btn.textContent='⏳ JSON yükleniyor…';btn.title=JK.msg}
+ else{btn.className=izle()?'on':'';btn.textContent=`📂 JSON: ${JK.name.length>18?JK.name.slice(0,17)+'…':JK.name}${izle()?' ✓':' ⏸'}`;btn.title=`${JK.msg||''}\nSon kontrol: ${zm(JK.last)}${izle()?' · '+ARAL[aral()].toLowerCase()+' kontrol edilir':' · izleme kapalı'}`}
+ if(JK.acik&&$('#ov2').classList.contains('on')&&$('#mt2').textContent===PT)panel(true);else JK.acik=false}
+const PT='📂 JSON klasörü — otomatik yükleme';
+async function panel(yenile){const S=await sig();const st=JK.h?sayac(S,null):JK.st;JK.acik=true;
+ const son=Object.entries(S.p).filter(([k,o])=>o.dur==='yuklendi'||o.dur==='tekrar'||o.dur==='hata').sort((a,b)=>b[1].at-a[1].at).slice(0,12);
+ const dd={yuklendi:'✓ yüklendi',tekrar:'↻ yeniden denenecek',hata:'⚠ okunamadı'};
+ $('#mt2').textContent=PT;
+ $('#mb2').innerHTML=`<div class="sm">Klasör: <b>${JK.h?e_(JK.name):'seçilmedi'}</b>${JK.h?` · ${izle()?'<span style="color:#15803d">● izleniyor ('+ARAL[aral()].toLowerCase()+')</span>':'<span style="color:#a15c07">⏸ izleme kapalı</span>'} · son kontrol ${zm(JK.last)}${JK.next&&izle()?' · sonraki '+new Date(JK.next).toLocaleTimeString('tr-TR').slice(0,5):''}`:''}</div>
+ <div class="sm" style="margin-top:4px;${JK.need?'color:#c2410c;font-weight:700':''}">${e_(JK.msg||(JK.h?'':'JSON yedeklerinin (Ön İşleyici herkul_veri_*.json paketleri, HERKÜL yedekleri…) biriktiği klasörü seçin.'))}</div>
+ ${JK.h?`<div class="jkg"><div>klasörde JSON<b>${JK.st.top}</b></div><div>yüklendi<b style="color:#15803d">${st.yuk}</b></div><div>aynı içerik (kopya)<b>${st.ayni}</b></div><div>HERKÜL verisi değil<b>${st.yab}</b></div><div>yazılıyor / bekliyor<b>${JK.st.bek}</b></div><div>okunamadı<b style="color:${st.hata+st.tekrar?'#b42318':'inherit'}">${st.hata+st.tekrar}</b></div></div>`:''}
+ <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0">
+  <button class="btn s g" data-jk="sec">${JK.h?'📂 Klasörü değiştir':'📂 JSON klasörü seç'}</button>
+  ${JK.h?`${JK.need?'<button class="btn s" data-jk="izin">🔓 İzin ver</button>':''}<button class="btn s g" data-jk="tara"${JK.busy?' disabled':''}>${JK.busy?'⏳ yükleniyor…':'🔄 Şimdi kontrol et'}</button>
+  <label class="sm" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-jk="izle"${izle()?' checked':''}> Sürekli izle</label>
+  <select data-jk="aral" title="Kontrol sıklığı">${Object.entries(ARAL).map(([k,l])=>`<option value="${k}"${+k===aral()?' selected':''}>${l}</option>`).join('')}</select>
+  <span style="flex:1"></span><button class="btn s g" data-jk="sifir" title="Yüklenenler listesini siler; dosyalar yeniden okunur ama veritabanında olan kayıtlar yine atlanır">↺ Listeyi sıfırla</button>`:''}</div>
+ ${son.length?`<div class="sm" style="margin-top:6px"><b>Son işlenen dosyalar</b></div><table class="jkt">${son.map(([k,o])=>`<tr><td>${e_(k.split('/').pop())}</td><td style="white-space:nowrap">${dd[o.dur]||o.dur}${o.n!=null?` · ${o.n} kayıt`:''}</td><td style="white-space:nowrap;color:#64748b">${zm(o.at)}</td></tr>`).join('')}</table>`:''}
+ <div class="sm muted" style="margin-top:8px">Klasör ve alt klasörlerindeki .json / .ybj dosyaları okunup veritabanına yüklenir. Yüklenen dosya (yol + boyut + tarih ve içerik parmak izi) hatırlanır: değişmeyen dosya bir daha yüklenmez, aynı içerik başka adla kopyalansa da atlanır. Dosya değişirse yeniden okunur ve yalnız yeni kayıtlar alınır. Son 20 saniyede değişmiş (hâlâ yazılan) dosyalar bir sonraki kontrolde alınır; _ ile başlayan klasörler (_birlestirildi, _hazir) atlanır. Program açık olduğu sürece izleme sürer.</div>
+ <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn g" onclick="closeOv2()">Kapat</button></div>`;
+ if(!yenile){window._ov2close=()=>{JK.acik=false};$('#ov2').classList.add('on')}
+ const q=k=>$('#mb2').querySelector(`[data-jk="${k}"]`);
+ q('sec').onclick=sec;
+ if(q('izin'))q('izin').onclick=async()=>{if(await izin(true)){tara(true);plan()}ui()};
+ if(q('tara'))q('tara').onclick=()=>tara(true);
+ if(q('izle'))q('izle').onchange=e=>{LS.set('jkIzle',e.target.checked?'1':'0');try{dg('işlem',`📂 JSON klasörü izleme ${e.target.checked?'açıldı':'kapatıldı'}`)}catch(x){}plan();if(e.target.checked)tara(false)};
+ if(q('aral'))q('aral').onchange=e=>{LS.set('jkAral',e.target.value);plan()};
+ if(q('sifir'))q('sifir').onclick=sifirla}
+// --- İçe Aktar / Yedekleme › 🔗 Klasörler kartına satır ---
+try{const _kr=kbRender;kbRender=async function(c){const r=await _kr.apply(this,arguments);try{const g=c.querySelector('div[style*="grid-template-columns:auto 1fr auto"]');if(g&&!g.querySelector('[data-kbjk]')){
+  g.insertAdjacentHTML('beforeend',`<b>📂 JSON klasörü</b><span>${JK.h?`<b>${e_(JK.name)}</b>${JK.need?' <span style="color:#b45309">(izin gerekli)</span>':''} <span class="muted sm">— JSON yedekleri kendiliğinden veritabanına yüklenir${izle()?' · izleniyor':' · izleme kapalı'} · ${sayac(await sig(),null).yuk} dosya yüklendi</span>`:'<span class="muted">seçilmedi</span>'}</span><span><button class="btn s" data-kbjk="1">${JK.h?'📂 JSON klasörü ayarları':'📂 JSON klasörü seç'}</button></span>`);
+  g.querySelector('[data-kbjk]').onclick=()=>JK.h?panel():sec()}}catch(e){console.warn('r95 klasörler kartı',e)}return r}}catch(e){}
+const kartTazele=()=>{try{if($('#kbc_ice')||$('#kbc_yed'))kbUi()}catch(e){}};
+// --- tanılama raporuna ekle ---
+try{const _dh=DGHANDLES;DGHANDLES=async()=>{const r=await _dh();r.push(['JSON klasörü (otomatik yükleme)',JK.h,false]);return r}}catch(e){}
+try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds();r.push(`JSON klasörü: ${JK.h?JK.name+(JK.need?' (İZİN GEREKİYOR)':'')+' · '+(izle()?'izleniyor':'izleme kapalı')+' · son kontrol '+zm(JK.last)+' · '+(JK.msg||''):'seçilmedi'}`);return r}}catch(e){}
+window.JK_API={tara,kur,sifirla,durum:()=>({ad:JK.name,izin:!JK.need,mesgul:JK.busy,son:JK.last,mesaj:JK.msg,st:{...JK.st}}),kayit:async()=>JSON.parse(JSON.stringify(await sig()))};
+// --- açılış: kayıtlı klasörü geri yükle, izni varsa hemen kontrol et ---
+const basla=async()=>{ui();for(let i=0;i<600&&((typeof LOCKED!=='undefined'&&LOCKED)||typeof idb==='undefined'||!idb);i++)await wait(500);
+ let h=null;try{h=((await dbGet('cfg','jkH'))||{}).v}catch(e){}
+ if(h&&!JK.h){JK.h=h;JK.name=h.name;await sig();if(await izin(false)){JK.msg='Açılışta kontrol ediliyor…';ui();await wait(4000);await tara(false)}ui();plan()}};
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',()=>basla().catch(e=>console.warn('r95 açılış',e)));else basla().catch(e=>console.warn('r95 açılış',e));
+if(window.__HK)window.__HK.jsonKlasoru=1;
+}catch(e){console.error('r95 JSON klasörü',e)}})();
+</script>
 </body>
 </html>
