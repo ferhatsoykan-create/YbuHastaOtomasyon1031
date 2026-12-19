@@ -179,11 +179,19 @@ svg.ch text{fill:var(--mut);font-size:10px}
 //   • karşı taraf sorun bildirirse (takıldı / çok hata / açılamadı) → yenileme komutu (10 dk'da en çok 1)
 //  GÜVENLİK: 30 dk'da en çok 3 otomatik yenileme; aynı hata ya da açılış sorunu yenilemeden hemen sonra yinelenirse
 //  döngüye girmemek için bir daha yenilemez, yalnız uyarır. Olay günlüğü localStorage ybn_<kim>_olay.
+//  r98 BİRLİKTE AÇILMA: biri açılınca 8 sn içinde öteki görünmezse açılır; öteki kapanır / çöker / 3 dk yanıtsız kalırsa yeniden
+//   açılır (45 sn'de en çok 1, saatte en çok 8; aynı sitenin tüm sekmeleri ortak sayaç kullanır). Tarayıcı açılır pencereyi
+//   engellerse uyarı çıkar ve sayfaya ilk tıklamada açılır (kalıcı çözüm: siteye “açılır pencerelere her zaman izin ver”).
+//   Arka planda uyutulmamak için Web Lock tutulur.
+//  r98 GÖZCÜ (3. sayfa, 1071 deposu gozcu/): aynı kanaldan from:'gozcu' ile konuşur; dakikada bir iki programı denetler,
+//   'yenilen' (sayfayı yenile) ve 'calistir' (boştaysa taramayı başlat; zorla:1 ise ⏸ ara da kaldırılır) komutları gönderir. Kişinin
+//   verdiği yetkiyle gözcünün elle (elle:1) yenileme komutu otomatik yenileme sınırlarını aşar. Gözcü bir kez kullanıldıysa
+//   (LS ybn_gozcu=1) kapanınca iki program da onu yeniden açar.
 // =====================================================================
 (function(){if(window.YBNOBET)return;
 const cs=document.currentScript;
 const N={kim:(cs&&cs.dataset.kim)||'?',ad:'',esAd:'',id:Math.random().toString(36).slice(2,9),cfg:null,hata:[],donma:[],olay:[],es:new Map(),
- t0:Date.now(),son:Date.now(),gecikme:0,hazir:false,yeniliyor:false,wref:null,bc:null,durdu:0,ayni:0,rz:null,pan:null};
+ t0:Date.now(),son:Date.now(),acT:0,engel:0,gecikme:0,hazir:false,yeniliyor:false,wref:null,bc:null,durdu:0,ayni:0,rz:null,pan:null};
 const LSG=k=>{try{return localStorage.getItem('ybn_'+N.kim+'_'+k)}catch(e){return null}};
 const LSS=(k,v)=>{try{localStorage.setItem('ybn_'+N.kim+'_'+k,v)}catch(e){}};
 const J=(s,d)=>{try{const v=JSON.parse(s);return v==null?d:v}catch(e){return d}};
@@ -239,13 +247,20 @@ const hazirMi=()=>!!(N.cfg&&(!N.cfg.hazirMi||guv(N.cfg.hazirMi)));
 // ---- 5) nabız + karşılıklı denetim ----
 function saglik(){const now=Date.now();const c=N.cfg||{};
  return{gizli:document.hidden,hata:N.hata.filter(x=>now-x.t<5*60e3).length,gecikme:N.gecikme,hazir:N.hazir||hazirMi(),acik:now-N.t0,
-  mesgul:!!(c.mesgul&&guv(c.mesgul)),takildi:(c.takildi&&guv(c.takildi))||null,yen:N.yeniliyor}}
+  mesgul:!!(c.mesgul&&guv(c.mesgul)),tarama:(c.tarama&&guv(c.tarama))||null,takildi:(c.takildi&&guv(c.takildi))||null,yen:N.yeniliyor}}
 try{N.bc=new BroadcastChannel('yb-nobet');N.bc.onmessage=e=>{try{gelen(e.data)}catch(x){console.warn('nöbet',x)}}}catch(e){}
 function gelen(m){if(!m||!m.nobet||m.id===N.id||m.from===N.kim)return;const now=Date.now();
+ if(m.from==='gozcu'){if(m.t==='gitti'){N.gz=null;N.gzGitti=now;return}if(!N.gz)olay('bilgi','🛰 Gözcü görüldü — üçlü denetim başladı');N.gz={id:m.id,son:now};try{localStorage.setItem('ybn_gozcu','1')}catch(e){}
+  const ben=m.hedef===N.id||m.hedefKim===N.kim;
+  if(m.t==='yokla')say({t:'nabiz',d:saglik()});
+  else if(m.t==='yenilen'&&ben){olay('uyari','Gözcü bu sayfanın yenilenmesini istedi: '+m.neden);yenile('Gözcü: '+m.neden,m.elle?'':'gz:'+m.neden,!!m.elle)}
+  else if(m.t==='calistir'&&ben){const c=N.cfg||{};if(c.calistir&&!(c.mesgul&&guv(c.mesgul))){N.gzCal=now;try{Promise.resolve(c.calistir(m.neden||'',!!m.zorla)).catch(()=>{})}catch(e){}}}
+  ui();return}
+ if(m.from!==esKim())return;
  let p=N.es.get(m.id);if(!p){if(m.t==='gitti')return;p={id:m.id,ilk:now,son:now};N.es.set(m.id,p);olay('bilgi',(N.esAd||'Karşı program')+' görüldü — karşılıklı denetim başladı')}
  p.son=now;
  if(m.t==='nabiz'){p.d=m.d;p.uyku=0;if(p.kayip){p.kayip=0;olay('bilgi',N.esAd+' yeniden yanıt veriyor')}}
- else if(m.t==='gitti'){N.es.delete(m.id)}
+ else if(m.t==='gitti'){N.es.delete(m.id);N.gitti=now}
  else if(m.t==='uyku')p.uyku=1;
  else if(m.t==='yenileniyor'){p.yen=now;olay('bilgi',N.esAd+' kendini yeniliyor: '+m.neden)}
  else if(m.t==='yokla')say({t:'nabiz',d:saglik()});
@@ -265,7 +280,26 @@ function denetle(){const now=Date.now();
   if(p.kayip)continue;
   const neden=d.takildi?String(d.takildi):d.hata>=15?`son 5 dk'da ${d.hata} hata`:(!d.hazir&&d.acik>150e3)?'açılış tamamlanamadı':null;
   if(neden&&(!p.istek||now-p.istek>10*60e3)){p.istek=now;olay('uyari',`${N.esAd} sorunlu (${neden}) — yenilenmesi istendi`);say({t:'yenilen',hedef:p.id,neden})}}}
-function nabiz(){if(!N.hazir&&hazirMi())N.hazir=true;say({t:'nabiz',d:saglik()});LSS('nabiz',JSON.stringify({t:Date.now(),id:N.id}));N.gecikme=0;denetle();ui()}
+// ---- r98: karşı programı aç (yoksa / kapandıysa / çöktüyse) ----
+const esKim=()=>N.kim==='ana'?'on':'ana',esPen=()=>N.kim==='ana'?'yb_on_isleyici':'yb_herkul';
+function canliEs(){const now=Date.now();for(const p of N.es.values()){const d=p.d||{};if(!p.kayip&&now-p.son<((d.gizli||p.uyku)?240e3:60e3))return true}return false}
+function esAc(neden,jest){if(!N.cfg||!N.cfg.esUrl||N.cfg.esiAc===false)return false;const k='ybn_ac_'+esKim(),now=Date.now();
+ const r=J((()=>{try{return localStorage.getItem(k)}catch(e){return null}})(),[]).filter(t=>now-t<60*60e3);
+ if(!jest&&((r.length&&now-r[r.length-1]<45e3)||r.length>=8))return false;r.push(now);try{localStorage.setItem(k,JSON.stringify(r))}catch(e){}
+ try{window.open(N.cfg.esUrl(),esPen(),'noopener')}catch(e){}N.acT=now;olay('bilgi',`${N.esAd} ${neden} — açılıyor`);
+ setTimeout(()=>{if(canliEs()){N.engel=0;return}N.engel=1;olay('uyari',`${N.esAd} açılamadı — tarayıcı açılır pencereyi engellemiş olabilir. Adres çubuğundaki engellenen pencere simgesinden bu siteye “her zaman izin ver”i seçin; şimdilik sayfaya bir kez tıklamanız yeterli.`);
+  bildir(`🛡 ${N.esAd} kendiliğinden açılamadı (açılır pencere engeli). Sayfaya bir kez tıklayın; kalıcı çözüm: adres çubuğundan bu siteye açılır pencere izni verin.`,20000)},12000);return true}
+function esGerekli(){if(!N.cfg||N.cfg.esiAc===false||!N.cfg.esUrl)return null;const now=Date.now();if(now-N.t0<8e3||canliEs())return null;
+ for(const p of N.es.values()){if(p.yen&&now-p.yen<120e3)return null;if(p.kayip&&now-p.kayip<180e3)return null}
+ if(N.gitti&&now-N.gitti<20e3)return null; // yenileniyor olabilir: 20 sn bekle
+ const k=[...N.es.values()].some(p=>p.kayip);return k?'3 dk yanıt vermedi':N.gitti?'kapatıldı':'açık değil'}
+document.addEventListener('pointerdown',()=>{const n=esGerekli();if(n&&(N.engel||Date.now()-N.acT>45e3))esAc(n+' (tıklamayla)',true)},true);
+try{navigator.locks&&navigator.locks.request('yb-calisiyor-'+N.kim+'-'+N.id,()=>new Promise(()=>{}))}catch(e){}
+function nabiz(){if(!N.hazir&&hazirMi())N.hazir=true;say({t:'nabiz',d:saglik()});LSS('nabiz',JSON.stringify({t:Date.now(),id:N.id}));N.gecikme=0;denetle();{const n=esGerekli();if(n)esAc(n)}gzDenetle();ui()}
+function gzDenetle(){if(!N.cfg||!N.cfg.gozcuUrl)return;let kul=null;try{kul=localStorage.getItem('ybn_gozcu')}catch(e){}if(kul!=='1')return;const now=Date.now();
+ if(now-N.t0<20e3||(N.gz&&now-N.gz.son<300e3))return;if(N.gzGitti&&now-N.gzGitti<20e3)return;
+ const k='ybn_ac_gozcu';const r=J((()=>{try{return localStorage.getItem(k)}catch(e){return null}})(),[]).filter(t=>now-t<60*60e3);if((r.length&&now-r[r.length-1]<90e3)||r.length>=6)return;
+ r.push(now);try{localStorage.setItem(k,JSON.stringify(r))}catch(e){}try{window.open(N.cfg.gozcuUrl(),'yb_gozcu','noopener')}catch(e){}olay('bilgi','🛰 Gözcü açık değildi — açılıyor')}
 setInterval(nabiz,5e3);setTimeout(()=>say({t:'yokla'}),300);
 addEventListener('pagehide',()=>{say({t:'gitti'});LSS('nabiz',JSON.stringify({t:Date.now(),id:N.id,temiz:1}))});
 document.addEventListener('freeze',()=>say({t:'uyku'}));document.addEventListener('resume',()=>{N.son=Date.now();nabiz()});
@@ -273,7 +307,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){N.son=Dat
 // karşı programın penceresini tut (yanıt vermezse buradan yenilenebilsin)
 {const _o=window.open;window.open=function(u,n){const w=_o.apply(this,arguments);try{if(w&&/^yb_(herkul|on_isleyici)$/.test(n||''))N.wref=w}catch(e){}return w}}
 // ---- arayüz ----
-function esDurum(){const L=[...N.es.values()];if(!L.length)return{s:'yok',t:`${N.esAd||'Karşı program'} açık değil`};
+function esDurum(){const L=[...N.es.values()];if(!L.length)return{s:N.engel?'uyari':'yok',t:`${N.esAd||'Karşı program'} açık değil${N.engel?' — açılır pencere engellendi, sayfaya tıklayın':''}`};
  const p=L.sort((a,b)=>b.son-a.son)[0],d=p.d||{};
  if(p.kayip)return{s:'kotu',t:`${N.esAd} yanıt vermiyor (${sn(Date.now()-p.son)} sn)`};
  if(p.yen&&Date.now()-p.yen<120e3)return{s:'uyari',t:`${N.esAd} yenileniyor…`};
@@ -287,13 +321,15 @@ function panUi(){const e=esDurum(),k=saglik(),rl=J(LSG('rl'),[]).filter(t=>Date.
  N.pan.innerHTML=`<h4>🛡 Karşılıklı denetim ve otomatik yenileme</h4>
  <div class="r"><b>${h(N.ad)}</b> (bu sayfa): ${k.takildi?'<b style="color:#b45309">'+h(k.takildi)+'</b>':k.hata?`<b style="color:#b45309">son 5 dk'da ${k.hata} hata</b>`:'<b style="color:#15803d">● sağlıklı</b>'}${k.mesgul?' · çalışıyor':' · boşta'}</div>
  <div class="r"><b>${h(N.esAd)}</b>: <b style="color:${e.s==='kotu'?'#dc2626':e.s==='uyari'?'#b45309':e.s==='iyi'?'#15803d':'#64748b'}">${h(e.t)}</b></div>
+ <div class="r">🛰 <b>Gözcü</b>: ${N.gz&&Date.now()-N.gz.son<300e3?'<b style="color:#15803d">● açık</b>':'<span class="m">açık değil</span>'}${N.cfg&&N.cfg.gozcuUrl?' <button id="ybngz" class="g">↗ Gözcüyü aç</button>':''}</div>
  <div class="m">Hata, donma ya da yanıtsızlıkta veriler kaydedilip sayfa kendiliğinden yenilenir, iş kaldığı yerden sürer. İki program birbirini 5 sn'de bir yoklar. Son 30 dk'da otomatik yenileme: ${rl}/3.</div>
  <div><button id="ybnby" class="g">↻ Bu sayfayı yenile</button>${N.es.size?`<button id="ybnes" class="g">↻ ${h(N.esAd)}'i yenile</button>`:''}${N.cfg&&N.cfg.esUrl?`<button id="ybnac" class="g">↗ ${h(N.esAd)}'i aç</button>`:''}</div>
  <div class="ol">${N.olay.length?N.olay.slice(0,15).map(o=>`<div><span class="m">${new Date(o.t).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> ${o.tur==='uyari'||o.tur==='donma'?'⚠':o.tur==='yenile'?'↻':'•'} ${h(o.msg)}</div>`).join(''):'<span class="m">Olay yok — her şey yolunda.</span>'}</div>`;
  const q=s=>N.pan.querySelector(s);
+ if(q('#ybngz'))q('#ybngz').onclick=()=>{try{localStorage.setItem('ybn_gozcu','1')}catch(e){}window.open(N.cfg.gozcuUrl(),'yb_gozcu','noopener')};
  q('#ybnby').onclick=()=>yenile('elle yenileme','',true);
  if(q('#ybnes'))q('#ybnes').onclick=()=>{for(const p of N.es.values())say({t:'yenilen',hedef:p.id,neden:'elle istendi',elle:1});bildir('↻ '+N.esAd+'\'e yenileme komutu gönderildi',5000)};
- if(q('#ybnac'))q('#ybnac').onclick=()=>window.open(N.cfg.esUrl(),N.kim==='ana'?'yb_on_isleyici':'yb_herkul')}
+ if(q('#ybnac'))q('#ybnac').onclick=()=>esAc('elle açıldı',true)}
 function kurUi(){if(N.rz||!document.body)return;const b=document.createElement('button');b.type='button';b.id='ybnrz';N.rz=b;
  const p=document.createElement('div');p.id='ybnpan';N.pan=p;document.body.appendChild(p);
  b.onclick=e=>{e.stopPropagation();const a=p.style.display==='block';p.style.display=a?'none':'block';if(!a){say({t:'yokla'});panUi()}};
@@ -9374,7 +9410,7 @@ if(window.__HK)window.__HK.jsonKlasoru=1;
   if(job&&job.src&&job.src.length){YK.isN=job.n||YK.isN;if(YK.is===job.id)return;YK.is=job.id;YK.isN=job.n||0;YK.isK=[];
    for(const s of job.src){const hd=s&&s.h;if(!hd||!hd.kind)continue;let k=await bul(hd);
     if(!k){k={id:Math.random().toString(36).slice(2,10),ad:hd.name,tur:hd.kind==='directory'?'klasör':'dosya',txt:!!job.txt,h:hd,ilk:now,son:now,kez:1,durum:'yükleniyor',n:0};YK.L.unshift(k)}
-    else{k.son=now;k.kez=(k.kez||0)+1;k.durum='yükleniyor';k.txt=!!job.txt}YK.isK.push(k.id)}
+    else{k.son=now;if(!window.YK_OTO)k.kez=(k.kez||0)+1;k.durum=window.YK_OTO?'sürekli tarama':'yükleniyor';k.txt=!!job.txt}YK.isK.push(k.id)}
    if(YK.L.length>200)YK.L.length=200;yaz()}
   else if(YK.is){for(const k of YK.L)if(YK.isK.includes(k.id)){k.durum='bitti';k.bitis=now;k.n=YK.isN||k.n}YK.is=null;YK.isK=[];yaz()}}
  {const _js=jobSave;jobSave=async function(){const r=await _js.apply(this,arguments);try{await isGor(IMPJOB)}catch(e){console.warn('r96 iş',e)}return r}}
@@ -9410,7 +9446,23 @@ if(window.__HK)window.__HK.jsonKlasoru=1;
  yukle();
  // tarayıcı veritabanı kalıcı olsun (disk dolunca silinmesin)
  (async()=>{try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}})();
- window.YK_API={kaynaklar:()=>YK.L,olaylar:()=>YK.O,ciz:kart};
+ // r98 — 🔁 sürekli tarama: kayıttaki klasörler 3 dk'da bir denetlenir; içinde yeni / değişen dosya varsa (imza: dosya sayısı + ad listesi; dosya bilgisi okunmaz → hızlı)
+ //  kendiliğinden yeniden yüklenir (işlenmişler atlanır). İlk turda yalnız imza alınır. İzin yoksa atlanır (ilk tıklamada izin istenir).
+ let TARA=false;
+ async function imza(dir){let n=0,b=0,lm=0;const yuru=async(d,der)=>{if(der>8)return;for await(const [ad,hd] of d.entries()){if(hd.kind==='directory'){if(/^(_birlestirildi|_hazir|_ybhazir|_parca|_excel|_ortak|YB_Otomasyon_Kayit)$/i.test(ad))continue;await yuru(hd,der+1)}
+   else if(/\.(pdf|txt|json|ybj)$/i.test(ad)){n++;for(let i=0;i<ad.length;i++)b=(b*31+ad.charCodeAt(i))|0}}};await yuru(dir,0);return n+'|'+b}
+ const mesgul=()=>!!((typeof BUSY!=='undefined'&&BUSY)||(typeof JOBRUN!=='undefined'&&JOBRUN)||(typeof POOL!=='undefined'&&POOL.scanning));
+ async function tara(){if(TARA||!YK.ok||mesgul())return 0;TARA=true;let n=0;
+  try{for(const k of YK.L){if(mesgul())break;if(!k.h||k.h.kind!=='directory')continue;let g='prompt';try{g=await k.h.queryPermission({mode:'read'})}catch(e){continue}if(g!=='granted')continue;
+    let im;try{im=await imza(k.h)}catch(e){k.durum='erişilemedi';continue}
+    if(!k.imza){k.imza=im;yaz();continue}if(im===k.imza)continue;k.imza=im;yaz();
+    try{dg('işlem',`🔁 Sürekli tarama: “${k.ad}” klasöründe yeni / değişen dosya var — yükleniyor`)}catch(e){}
+    window.YK_OTO=true;try{await jobStart([{h:k.h}],!!k.txt)}finally{window.YK_OTO=false}n++;break}}
+  catch(e){console.warn('r98 tara',e)}finally{TARA=false}return n}
+ setTimeout(tara,40e3);setInterval(tara,180e3);
+ // izin yoksa: sayfaya ilk tıklamada kayıttaki klasörlerin izni de istenir
+ document.addEventListener('pointerdown',async()=>{if(YK.izT&&Date.now()-YK.izT<10e3)return;YK.izT=Date.now();for(const k of YK.L){try{if(k.h&&k.h.kind==='directory'&&(await k.h.queryPermission({mode:'read'}))==='prompt')await k.h.requestPermission({mode:'read'})}catch(e){}}},{capture:true});
+ window.YK_API={kaynaklar:()=>YK.L,olaylar:()=>YK.O,ciz:kart,tara,kaydet:yaz};
 }catch(e){console.error('r96 yükleme kaydı',e)}})();
 </script>
 <script>
@@ -9428,6 +9480,10 @@ if(window.__HK)window.__HK.jsonKlasoru=1;
    try{if(typeof SV!=='undefined'&&SV.dir&&!SV.need&&typeof svFlush==='function'){for(let i=0;i<200&&SV.busy;i++)await new Promise(r=>setTimeout(r,500));
     for(let k=0;k<2&&svDirtyN();k++)await svFlush(false)}}catch(e){console.warn('r96 arşiv yazımı',e)}
    try{if((typeof POOL!=='undefined'&&POOL.scanning)||(typeof IMPJOB!=='undefined'&&IMPJOB)){sessionStorage.setItem('ybo_wdtok',String(Date.now()+3*60e3));sessionStorage.setItem('ybo_wdres',POOL.scanning?'pool':'job')}}catch(e){}return true},
+  gozcuUrl:()=>/github\.io$/.test(location.hostname)?location.origin+'/1071.makale.veri.madenciligi/gozcu/':/herkul\.html$/i.test(location.pathname)?'gozcu.html':'gozcu/',
+  // r98: gözcü “çalıştır” derse (boştayken): PDF havuzu taranır + kayıttaki klasörler denetlenir
+  calistir:async()=>{try{if(typeof POOL!=='undefined'&&POOL.h&&!POOL.scanning&&!BUSY&&await ortPerm(POOL.h,'read',false)){POOL.need=false;poolScan(false)}}catch(e){}try{window.YK_API&&YK_API.tara&&YK_API.tara()}catch(e){}},
+  tarama:()=>({havuz:typeof POOL!=='undefined'&&POOL.h?POOL.name:null,son:typeof POOL!=='undefined'?POOL.last:0,izin:typeof POOL!=='undefined'?!POOL.need:null,kaynak:window.YK_API?YK_API.kaynaklar().length:0}),
   log:(tur,m)=>{try{dg(tur==='uyari'||tur==='donma'?'uyarı':'işlem',m)}catch(e){}try{wdLog(m.replace(/^🛡 Nöbet: /,'nöbet: '))}catch(e){}},
   yer:el=>{const a=document.getElementById('hkbag')||document.getElementById('anon');if(a)a.after(el);else{const t=document.getElementById('top');t&&t.append(el)}}});
 }catch(e){console.error('r96 nöbet',e)}})();
