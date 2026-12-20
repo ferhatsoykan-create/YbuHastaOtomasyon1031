@@ -194,6 +194,8 @@ svg.ch text{fill:var(--mut);font-size:10px}
 //   • "nabız yok / yanıt vermiyor" gerekçeli yenileme isteği gelince sayfa o an yanıt veriyorsa yenilenmez, nabız yollar
 //   • 90 sn'den eski (bekletilmiş) yenileme istekleri yok sayılır  • karşı program / gözcü tarayıcının kilit listesinde açık
 //   görünüyorsa (uyutulmuş da olsa) ikinci kopyası açılmaz; kilit düşmüşse (kapandı / çöktü) açılır.
+//  r101 YARIM İŞ KORUMASI: "ilerlemiyor" gerekçeli yenileme isteği geldiğinde iş o an ilerliyorsa yenilenmez; karşı programın
+//   sekmesine erişilebiliyor ve yanıt veriyorsa kaydetmeden yenilenmez (gerekirse kendi kaydet-yenile yolu çağrılır).
 // =====================================================================
 (function(){if(window.YBNOBET)return;
 const cs=document.currentScript;
@@ -219,6 +221,8 @@ N.wg=0;try{const w=new Worker(URL.createObjectURL(new Blob(['let s=Date.now();se
 function yersiz(m,kim){const now=Date.now(),nd=String(m.neden||'');
  if(m.ts&&now-m.ts>90e3){olay('bilgi',`${kim} yenileme isteği ${Math.round((now-m.ts)/1000)} sn bekletilmiş (sayfa uyutulmuştu) — geçersiz, yenilenmedi`);say({t:'nabiz',d:saglik()});return true}
  if(m.tur==='nabiz'||/nabız yok|yanıt vermiyor|yanıt yok/i.test(nd)){say({t:'nabiz',d:saglik()});olay('bilgi',`${kim} bu sayfayı yanıtsız sandı (${nd.replace(/^Gözcü: /,'')}) — sayfa çalışıyor, yenilenmedi`);return true}
+ // r101: "ilerlemiyor" gerekçesi geldiğinde iş bu arada ilerlediyse (takılma geçtiyse) yenilenmez → yarım iş baştan başlamaz
+ if(!m.elle&&/ilerlemiyor|ilerleme yok/i.test(nd)&&N.cfg&&N.cfg.takildi&&!guv(N.cfg.takildi)){say({t:'nabiz',d:saglik()});olay('bilgi',`${kim} "${nd.replace(/^Gözcü: /,'')}" dedi ama iş şu an ilerliyor — yenilenmedi, görev sürüyor`);return true}
  return false}
 N.kil={};function kilitTazele(){try{navigator.locks&&navigator.locks.query&&navigator.locks.query().then(q=>{const a=(q.held||[]).map(l=>l.name);
  N.kil={ana:a.filter(n=>n.startsWith('yb-calisiyor-ana-')).length,on:a.filter(n=>n.startsWith('yb-calisiyor-on-')).length,gozcu:a.some(n=>n==='yb-gozcu-tek'||n.startsWith('yb-calisiyor-gozcu-')),t:Date.now()}}).catch(()=>{})}catch(e){}}
@@ -287,7 +291,10 @@ function gelen(m){if(!m||!m.nobet||m.id===N.id||m.from===N.kim)return;const now=
  else if(m.t==='yenilen'&&(m.hedef===N.id||m.hedef==='*')){if(yersiz(m,N.esAd||'Karşı program'))return ui();olay('uyari',N.esAd+' bu sayfanın yenilenmesini istedi: '+m.neden);yenile(N.esAd+' denetimi: '+m.neden,m.elle?'':'es:'+m.neden,!!m.elle)}
  ui()}
 function kurtar(p,neden){say({t:'yenilen',hedef:p.id,neden,tur:'nabiz'});let ok=false;
- for(const w of [N.wref,window.opener]){try{if(w&&!w.closed&&w!==window&&w.YBNOBET&&w.YBNOBET.kim!==N.kim){w.location.reload();ok=true;break}}catch(e){}}
+ for(const w of [N.wref,window.opener]){try{if(w&&!w.closed&&w!==window&&w.YBNOBET&&w.YBNOBET.kim!==N.kim){
+  // r101: sekmesine erişilebiliyor ve yanıt veriyorsa yalnız zamanlayıcıları kısılmıştır → kaydetmeden yenileyip yarım işi bozma
+  let d=null;try{d=w.YBNOBET.saglik()}catch(x){}if(d&&typeof d==='object'){p.son=Date.now();p.d=d;p.kayip=0;olay('bilgi',`${N.esAd} nabız göndermiyordu (${neden}) ama sekmesi yanıt veriyor — yenilenmedi, görev sürüyor`);return}
+  try{if(w.YBNOBET.yenile){w.YBNOBET.yenile(N.ad+' denetimi: '+neden,false);ok=true;break}}catch(x){}w.location.reload();ok=true;break}}catch(e){}}
  if(ok){p.yen=Date.now();olay('yenile',`${N.esAd} yanıt vermiyordu (${neden}) — sekmesi buradan yenilendi`)}
  else{olay('uyari',`${N.esAd} yanıt vermiyor (${neden}) — yenilenmesi istendi. Kendine gelmezse sekmesine geçip F5'e basın ya da 🛡 düğmesinden yeniden açın.`);bildir(`🛡 ${N.esAd} yanıt vermiyor — yenilenmesi istendi.`,10000)}}
 function denetle(){const now=Date.now();if(N.uyandi&&now-N.uyandi<120e3)return;
@@ -3217,7 +3224,7 @@ async function poolScan(manual){if(POOL.scanning||!POOL.h)return;let perm='grant
   POOL.last=Date.now();await dbPut('cfg',{k:'poolLast',v:POOL.last});POOL.msg=ch.length?`Son taramada ${ch.length} dosya işlendi.`:'Son taramada değişiklik yok.'}
  catch(x){POOL.msg='Tarama hatası: '+x.message;console.error(x)}finally{THR--;POOL.scanning=false;bgBar()}}
 // zamanlayıcılar: veri değişince ~15 sn sonra analiz; havuz seçilen sıklıkta (varsayılan günlük)
-setInterval(()=>{if(LOCKED)return;if(BG.dirty&&!BG.run&&!BUSY&&META.size&&Date.now()-BG.lastCh>15000)bgAnalyze();if(POOL.h&&!POOL.scanning&&!POOL.need&&!BUSY&&Date.now()-POOL.last>=(POOL.freq?POOL.freq*36e5:(POOL.changed?0:45e3)))poolScan(false)},20000);
+setInterval(()=>{if(LOCKED)return;if(BG.dirty&&!BG.run&&!BUSY&&META.size&&Date.now()-BG.lastCh>15000)bgAnalyze();if(POOL.h&&!POOL.scanning&&!POOL.need&&!BUSY&&Date.now()-POOL.last>=(POOL.freq?POOL.freq*36e5:(POOL.changed?20e3:3*60e3)))poolScan(false)},20000);
 (async()=>{for(let i=0;i<120&&(LOCKED||!META||(window.DBREADY!==1&&window.DBREADY!==-1));i++)await sleep(500);try{const [h,l,f]=await Promise.all(['poolH','poolLast','poolFreq'].map(k=>dbGet('cfg',k).catch(()=>null)));if(h&&h.v&&!(POOL.h&&typeof POOL.h.queryPermission==='function')){POOL.h=typeof hfsRe==='function'?hfsRe(h.v):h.v;POOL.name=h.v.name;try{POOL.need=(await POOL.h.queryPermission({mode:'read'}))!=='granted'}catch(x){POOL.need=true}if(POOL.need)POOL.msg='Klasör erişimi için "Havuz erişimini yenile"ye basın.'}if(l&&l.v)POOL.last=l.v;if(f&&f.v)POOL.freq=f.v}catch(x){}await ancLoad();bgMark();bgBar()})();
 // Analiz ekranı: havuz/arka plan kartı + Arşiv alt sekmesi
 {const _ra2=renderAnaliz;renderAnaliz=async function(f){await _ra2(f);const v=$('#v_ana');if(!v)return;const c=v.querySelector('.card');if(c&&!$('#anbg')){c.insertAdjacentHTML('beforeend','<div id="anbg" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--bd)"></div>')}
@@ -4218,12 +4225,13 @@ poolScan=async function(manual,opts={}){if(POOL.scanning||!POOL.h)return;let per
  POOL.need=false;POOL.scanning=true;POOL.stop=false;const fast=!!manual;if(fast)BOOST=true;else THR++;const K=fast?poolK():Math.max(1,Math.floor(poolK()/2));POOL.k=K;bgBar();const tick=setInterval(bgBar,2000);
  let okN=0,skN=0,fixN=0;const t0=Date.now();
  try{POOL.prog={ph:0,i:0,n:0,cur:new Map(),msg:'klasör okunuyor…'};const out=[];
-  const walk2=async(d,base)=>{for await(const [n,ch] of d.entries()){if(!fast)await cpu();if(POOL.stop)return;if(ch.kind==='directory'){if(/^(_ybhazir|_hazir|_excel|_ortak|_to_delete|YB_Otomasyon_Kayit)$/.test(n)||n[0]==='.')continue;await walk2(ch,base+n+'/')}else if(/\.(pdf|txt|jpe?g|jfif|png)$/i.test(n)){const f=await ch.getFile();if(/\.(pdf|txt)$/i.test(n)||ekgName(base+n))out.push({f,path:base+n,s:f.size+'|'+f.lastModified})}}};
-  await walk2(POOL.h,POOL.h.name+'/');const YIX=await ybjIndex(POOL.h);out.forEach(x=>{const o=YIX[x.path.slice(POOL.h.name.length+1)];if(o&&o.s===x.s){x.yix=1;if(o.out)x.ybj=o.out;else if(o.multi&&o.multi.length)x.ybm=o.multi}});POOL.nY=out.filter(x=>x.ybj||x.ybm).length;await poolSkipLoad();const sigR=await dbGet('cfg','poolSig').catch(()=>null),sig=(sigR&&sigR.v)||{};const SK=POOL.skip;
-  let ch=out.filter(x=>sig[x.path]!==x.s);if(ch.length&&!opts.all){const KF=await knownFids();let pre=0;for(const x of ch){if(KF.has(x.f.name+'|'+x.f.size)){sig[x.path]=x.s;pre++;continue}if(KF.__fh&&KF.__fh.size&&typeof qhash==='function'&&/\.(pdf|txt|jpe?g|jfif|png)$/i.test(x.f.name)){const q=await qhash(x.f);if(q&&KF.__fh.has(q)){sig[x.path]=x.s;pre++}}}if(pre){ch=ch.filter(x=>sig[x.path]!==x.s);await dbPut('cfg',{k:'poolSig',v:sig});POOL.pre=pre}}POOL.defer=0;if(POOL.preAct&&!opts.all){const n0=ch.length;ch=ch.filter(x=>x.yix);POOL.defer=n0-ch.length}const isSk=x=>SK[x.path]&&SK[x.path].s===x.s;
+  const walk2=async(d,base)=>{for await(const [n,ch] of d.entries()){if(!fast)await cpu();if(POOL.stop)return;if(ch.kind==='directory'){if(/^(_ybhazir|_hazir|_excel|_ortak|_to_delete|YB_Otomasyon_Kayit)$/.test(n)||n[0]==='.')continue;await walk2(ch,base+n+'/')}else if(/\.(pdf|txt|jpe?g|jfif|png)$/i.test(n)){const f=await ch.getFile();if(/\.(pdf|txt)$/i.test(n)||ekgName(base+n))out.push({f,path:base+n,s:f.size+'|'+f.lastModified});if(out.length%25===0){WD.last=Date.now();POOL.prog.msg=`klasör okunuyor… ${out.length} dosya bulundu`}}}};
+  await poolRunMark({done:false,ph:'liste'});await walk2(POOL.h,POOL.h.name+'/');WD.last=Date.now();POOL.prog.msg=`${out.length} dosya bulundu — işlenmiş olanlar ayıklanıyor…`;const YIX=await ybjIndex(POOL.h);out.forEach(x=>{const o=YIX[x.path.slice(POOL.h.name.length+1)];if(o&&o.s===x.s){x.yix=1;if(o.out)x.ybj=o.out;else if(o.multi&&o.multi.length)x.ybm=o.multi}});POOL.nY=out.filter(x=>x.ybj||x.ybm).length;await poolSkipLoad();const sigR=await dbGet('cfg','poolSig').catch(()=>null),sig=(sigR&&sigR.v)||{};const SK=POOL.skip;
+  let ch=out.filter(x=>sig[x.path]!==x.s);if(ch.length&&!opts.all){WD.last=Date.now();const KF=await knownFids();WD.last=Date.now();let pre=0,qi=0,qd=0;const QH=await poolQhLoad();for(const x of ch){if(POOL.stop)break;if(KF.has(x.f.name+'|'+x.f.size)){sig[x.path]=x.s;pre++;continue}if(KF.__fh&&KF.__fh.size&&typeof qhash==='function'&&/\.(pdf|txt|jpe?g|jfif|png)$/i.test(x.f.name)){const ck=x.path+'|'+x.s;let q=QH[ck];if(q===undefined){q=await qhash(x.f)||'';QH[ck]=q;qd++}if(++qi%20===0){WD.last=Date.now();POOL.prog.msg=`daha önce alınmış dosyalar ayıklanıyor… ${qi}/${ch.length}`;if(qd>=200){qd=0;await poolQhSave(QH)}}if(q&&KF.__fh.has(q)){sig[x.path]=x.s;pre++}}}if(qd)await poolQhSave(QH);WD.last=Date.now();if(pre){ch=ch.filter(x=>sig[x.path]!==x.s);await dbPut('cfg',{k:'poolSig',v:sig});POOL.pre=pre}}POOL.defer=0;if(POOL.preAct&&!opts.all){const n0=ch.length;ch=ch.filter(x=>x.yix);POOL.defer=n0-ch.length}const isSk=x=>SK[x.path]&&SK[x.path].s===x.s;
   let p1=ch.filter(x=>!isSk(x));p1=poolOrder(p1);const p2=opts.retry?ch.filter(x=>isSk(x)):ch.filter(x=>isSk(x)&&!SK[x.path].final);POOL.n=out.length;POOL.changed=ch.length;
   if(ch.length&&!$('#ilog'))try{window.renderIce()}catch(x){}
-  let lock=Promise.resolve();const mutex=fn=>(lock=lock.then(fn,fn));let saveT=0;const saveState=async(force)=>{if(!force&&Date.now()-saveT<4000)return;saveT=Date.now();await dbPut('cfg',{k:'poolSig',v:sig});await dbPut('cfg',{k:'poolSkip',v:SK})};
+  let lock=Promise.resolve();const mutex=fn=>(lock=lock.then(fn,fn));let saveT=0;const saveState=async(force)=>{if(!force&&Date.now()-saveT<4000)return;saveT=Date.now();await dbPut('cfg',{k:'poolSig',v:sig});await dbPut('cfg',{k:'poolSkip',v:SK});await poolRunMark({done:false,ph:POOL.prog&&POOL.prog.ph,i:POOL.prog&&POOL.prog.i,n:POOL.prog&&POOL.prog.n,ok:okN})};
+  await poolRunMark({done:false,ph:1,i:0,n:p1.length+p2.length,ok:0});
   const runPass=async(list,pass)=>{let idx=0;const running=new Set();POOL.prog={ph:pass,i:0,n:list.length,cur:new Map()};
    const one=async x=>{POOL.prog.cur.set(x.path,Date.now());let r;
     if(x.ybm){YBM.set(x.f,{list:x.ybm,base:x.path});r={ok:true,pages:[]}}else if(x.ybj){r=await ybjRead(x.ybj);if(!r.ok&&/\.(pdf|txt)$/i.test(x.path))r=await readTimed(x.f,tmoOf(x.f,pass))}else if(/\.(pdf|txt)$/i.test(x.path))r=await readTimed(x.f,tmoOf(x.f,pass));else r={ok:true,img:1};POOL.prog.cur.delete(x.path);
@@ -4238,7 +4246,7 @@ poolScan=async function(manual,opts={}){if(POOL.scanning||!POOL.h)return;let per
   const again=[...p2,...p1.filter(x=>isSk(x)&&!SK[x.path].final)].filter((x,i,a)=>a.indexOf(x)===i);
   if(again.length&&!POOL.stop){BOOST=true;await runPass(again,2);if(!fast)BOOST=false}
   if(okN){bgMark();navRefresh();renderStat();toast(`📁 PDF havuzu: ${okN} dosya işlendi${fixN?` (${fixN} takılan dosya ikinci denemede okundu)`:''}${Object.values(SK).filter(o=>o.final).length?' · '+Object.values(SK).filter(o=>o.final).length+' dosya okunamadı':''}`)}
-  POOL.last=Date.now();await dbPut('cfg',{k:'poolLast',v:POOL.last});const nF=Object.values(SK).filter(o=>o.final).length,nW=Object.keys(SK).length-nF;
+  POOL.last=Date.now();await dbPut('cfg',{k:'poolLast',v:POOL.last});await poolRunMark({done:true,ok:okN,paused:!!POOL.stop});POOL.changed=POOL.stop?ch.length:okN?1:0;const nF=Object.values(SK).filter(o=>o.final).length,nW=Object.keys(SK).length-nF;
   POOL.msg=POOL.stop?`Durduruldu — ${okN} dosya işlendi; kalanlar bir sonraki "Çalıştır"da kaldığı yerden devam eder.`:(p1.length||again.length)?`Son çalıştırmada ${okN} dosya işlendi (${K} motor, ${Math.round((Date.now()-t0)/1000)} sn${POOL.nY?`, ${POOL.nY} dosya ön işleyicinin hazır verisinden`:''})${nF?` · ${nF} dosya iki denemede de okunamadı`:''}${nW?` · ${nW} dosya bekliyor`:''}.`:'Son taramada değişiklik yok.';if(POOL.defer)POOL.msg+=` · ${POOL.defer} dosya Ön İşleyici ortaklarınca hazırlanıyor — hazır oldukça alınacak.`}
  catch(x){POOL.msg='Tarama hatası: '+x.message;console.error(x)}finally{clearInterval(tick);if(fast)BOOST=false;else THR--;POOL.scanning=false;POOL.prog=null;bgBar()}};
 // --- kart ---
@@ -9591,6 +9599,36 @@ R.onceki=onceki;
 try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds();r.push(`Veri kaybı koruması (r97): arşive yazılmayı bekleyen ${bekleyen()} hasta (sınır ${LIM()}) · içe aktarma ${R.bekleme} kez arşivi bekledi (${Math.round(R.beklemeMs/1000)} sn)${R.son?' · '+R.son:''}`);return r}}catch(e){}
 if(window.__HK)window.__HK.kayipKoruma=1;
 }catch(e){console.error('r97 veri kaybı koruması',e)}})();
+</script>
+<script>
+/* =====================================================================
+   SÜRÜM 16 · r101 — Havuz taraması bitmeden yeniden başlamasın (kişinin 20.12 isteği)
+   Sorun: havuz taraması "klasör okunuyor" ve "daha önce alınmış dosyalar ayıklanıyor" (parmak izi) aşamalarında
+          ilerleme bildirmiyordu. Büyük / ağ (G:) havuzunda bu aşamalar 12–15 dk'yı aşınca bekçi ("12 dk ilerleme yok")
+          ve karşılıklı denetim ("15 dk ilerlemiyor") sayfayı yeniliyor, tarama yine en baştan başlıyordu → havuz hiç bitmiyordu.
+          Ayrıca yarım kalan tarama yalnız bekçi yenilemesinden sonra sürdürülüyordu; başka bir yenileme / kapanmadan sonra
+          yarım iş görünmüyordu. Sürekli kipte ise hiçbir dosya işlenmese de tarama durmadan baştan yineleniyordu.
+   Çözüm: • listeleme ve ayıklama aşamaları da ilerleme sayılır (25 dosyada bir), aşama kartta görünür
+          • parmak izleri önbelleğe yazılır (cfg poolQh, yol|boyut|tarih → iz): yenilemeden sonra yeniden alınmaz
+          • yarım görev kaydı (cfg poolRun {done:false,i,n,...}): sayfa hangi nedenle kapanırsa kapansın açılışta görülür,
+            kartta "⏯ Yarım kalan tarama" olarak gösterilir ve kaldığı yerden kendiliğinden sürdürülür
+          • sürekli kipte iş çıkmayan turdan sonra yeni tur 3 dk sonra (iş çıktıysa 20 sn sonra) başlar
+   ===================================================================== */
+async function poolRunMark(o){try{const r=await dbGet('cfg','poolRun').catch(()=>null);const v=Object.assign({},(r&&r.v)||{},o,{at:Date.now()});if(o.done===false&&!(r&&r.v&&r.v.done===false))v.basla=Date.now();if(o.done)delete v.ph;POOL.run=v;await dbPut('cfg',{k:'poolRun',v})}catch(e){}}
+async function poolQhLoad(){try{const r=await dbGet('cfg','poolQh');return (r&&r.v)||{}}catch(e){return{}}}
+async function poolQhSave(Q){try{const k=Object.keys(Q);if(k.length>60000)for(const x of k.slice(0,k.length-60000))delete Q[x];await dbPut('cfg',{k:'poolQh',v:Q})}catch(e){}}
+(()=>{try{
+ const yarimTxt=()=>{const r=POOL.run;if(!r||r.done!==false||POOL.scanning)return'';return`<div class="sm" style="margin-top:6px;padding:6px 9px;border:1px solid #fcd34d;background:#fffbeb;border-radius:8px">⏯ <b>Yarım kalan havuz taraması</b>${r.n?` — ${r.i||0}/${r.n} dosya işlenmişti`:r.ph==='liste'?' — klasör listelenirken kesildi':''} (son ilerleme ${new Date(r.at).toLocaleString('tr-TR').slice(0,16)}). ${POOL.need?'Sürdürmek için <b>🔓 Havuz erişimini yenile</b>\'ye basın.':'Kaldığı yerden kendiliğinden sürdürülüyor; işlenmiş dosyalar yeniden okunmaz.'}</div>`};
+ const _pc=poolCardHTML;poolCardHTML=function(){return _pc.apply(this,arguments)+yarimTxt()};
+ // açılışta yarım görev → sürdür
+ (async()=>{for(let i=0;i<240&&typeof LOCKED!=='undefined'&&LOCKED;i++)await sleep(500);
+  for(let i=0;i<120&&!(window.DBREADY===1||window.DBREADY===-1);i++)await sleep(500);
+  let r=null;try{r=await dbGet('cfg','poolRun')}catch(e){}POOL.run=r&&r.v||null;try{bgBar()}catch(e){}
+  if(!POOL.run||POOL.run.done!==false)return;
+  try{wdLog(`yarım kalan havuz taraması bulundu${POOL.run.n?` (${POOL.run.i||0}/${POOL.run.n})`:''} — kaldığı yerden sürdürülecek`)}catch(e){}
+  for(let i=0;i<90;i++){await sleep(2000);if(POOL.scanning)return;if(POOL.h&&!POOL.need&&!BUSY&&!(typeof LOCKED!=='undefined'&&LOCKED)){try{if(await ortPerm(POOL.h,'read',false)){poolScan(false);return}}catch(e){}}}})();
+ try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds();const p=POOL.run;r.push(`Havuz yarım görev kaydı (r101): ${p?(p.done===false?`YARIM — ${p.i||0}/${p.n||'?'} · ${p.ph||''} · son ilerleme ${new Date(p.at).toLocaleString('tr-TR')}`:`tamam${p.paused?' (elle durduruldu)':''} · ${new Date(p.at).toLocaleString('tr-TR')}`):'yok'}`);return r}}catch(e){}
+}catch(e){console.error('r101 havuz yarım görev',e)}})();
 </script>
 </body>
 </html>
