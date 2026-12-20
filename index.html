@@ -9630,5 +9630,286 @@ async function poolQhSave(Q){try{const k=Object.keys(Q);if(k.length>60000)for(co
  try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds();const p=POOL.run;r.push(`Havuz yarım görev kaydı (r101): ${p?(p.done===false?`YARIM — ${p.i||0}/${p.n||'?'} · ${p.ph||''} · son ilerleme ${new Date(p.at).toLocaleString('tr-TR')}`:`tamam${p.paused?' (elle durduruldu)':''} · ${new Date(p.at).toLocaleString('tr-TR')}`):'yok'}`);return r}}catch(e){}
 }catch(e){console.error('r101 havuz yarım görev',e)}})();
 </script>
+<script data-ybh="r103">
+// =====================================================================
+// r103 YB KALICI HAFIZA (YBHAFIZA) — HERKÜL ve Ön İşleyici'de BİREBİR AYNI tutulmalı (md5 ile denetle).
+// Amaç: tarayıcı değişse, veri silinse, sayfa kapanıp açılsa da "amnezi" olmasın.
+//  • Tarayıcı hafızası (localStorage + IndexedDB ayarları + klasör tutamaçlarının YOLLARI) diske yazılır:
+//      <kayıt klasörü>/_YB_HAFIZA/<kim>.ybhafiza   (+ seçilen kök klasörde aynası, + yedek/ altında 14 günlük)
+//  • Açılışta disk hafızası okunur: bu tarayıcıda eksik olan ya da başka tarayıcıda değişen her şey geri konur.
+//  • Hiç bilinmeyen (yeni) tarayıcıda bir kez sürücü (ör. G:\) gösterilir → bilgisayardaki tüm HERKÜL izleri
+//    (YB_Otomasyon_Kayit depoları, _YB_HAFIZA, herkul_veri_*.json, _hazir, _calisan.lock, YBOTO/YBVB yedekleri,
+//    PDF havuzları) bulunur, hafıza ve klasör tutamaçları yeniden kurulur.
+//  • Kök klasörün izni gidince ilk tıklamada tek izinle her şey geri açılır.
+// Uygulamaya özgü ayarlar sayfa sonundaki YBHAFIZA.kur({...}) ile verilir.
+// =====================================================================
+(function(){
+if(window.YBHAFIZA)return;
+const DIRN='_YB_HAFIZA',KAYIT='YB_Otomasyon_Kayit',FMT='yb-hafiza',SURUM=1,DEGER_SINIR=16e6;
+const H={kim:null,cfg:null,durum:'bekliyor',son:null,hata:null,izler:null,uygulanan:0,yazilan:null};
+window.YBHAFIZA=H;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const lsG=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsS=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const J=(s,d)=>{try{return s==null?d:JSON.parse(s)}catch(e){return d}};
+const fnv=s=>{let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)+'.'+s.length.toString(36)};
+const FSH=typeof FileSystemHandle!=='undefined'?FileSystemHandle:null;
+const gercekH=v=>!!(FSH&&v instanceof FSH);
+const tarih=t=>t?new Date(t).toLocaleString('tr-TR'):'—';
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tarayici=()=>{const u=navigator.userAgent;return /Edg\//.test(u)?'Edge':/OPR\//.test(u)?'Opera':/Firefox\//.test(u)?'Firefox':/YaBrowser/.test(u)?'Yandex':/Chrome\//.test(u)?'Chrome':/Safari\//.test(u)?'Safari':'Tarayıcı'};
+const kimlik=(()=>{let k=lsG('ybh_kimlik');if(!k){k=tarayici()+'-'+Math.random().toString(36).slice(2,8);H.yeni=true}return k})();
+const kaynak=()=>tarayici()+' · '+location.origin;
+function log(m){H.son=m;try{if(typeof window.dg==='function')window.dg('işlem','🧠 '+m)}catch(e){}try{console.info('[hafıza]',m)}catch(e){}ciz()}
+
+// ---------- uçucu (taşınmaması gereken) anahtarlar ----------
+const UCUCU_LS=/^(ybn_|ybh_|ybx_)|(^|_)hb$|crash|memlog|wdlog|lock|kilit|svDirty|nabiz|_ac_|^hk_clean|calisan|^debug|^yb_share$/i;
+const UCUCU_KV=/^(son_paket|kim|var|nabiz|hb|kilit|lock|calisan|ybh_kokTmp)/i;
+
+// ---------- IndexedDB (yalnız var olan veritabanı; yoksa OLUŞTURMAZ) ----------
+function dbAc(ad){return new Promise(res=>{let bitti=false;const son=v=>{if(!bitti){bitti=true;res(v)}};try{const r=indexedDB.open(ad);
+ r.onupgradeneeded=()=>{try{r.transaction.abort()}catch(e){}};
+ r.onsuccess=()=>{const d=r.result;d.onversionchange=()=>{try{d.close()}catch(e){}};son(d)};r.onerror=()=>son(null);r.onblocked=()=>son(null);setTimeout(()=>son(null),8000)}catch(e){son(null)}})}
+async function dbHepsi(ad,st){const d=await dbAc(ad);if(!d)return null;try{if(!d.objectStoreNames.contains(st))return null;return await new Promise(res=>{const out=[];try{const t=d.transaction(st);const s=t.objectStore(st);const kp=s.keyPath;const q=s.openCursor();q.onsuccess=()=>{const c=q.result;if(!c)return res({kp,out});out.push([c.primaryKey,c.value]);c.continue()};q.onerror=()=>res({kp,out})}catch(e){res(null)}})}finally{try{d.close()}catch(e){}}}
+async function dbGet(ad,st,k){const d=await dbAc(ad);if(!d)return undefined;try{if(!d.objectStoreNames.contains(st))return undefined;return await new Promise(res=>{try{const q=d.transaction(st).objectStore(st).get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(undefined)}catch(e){res(undefined)}})}finally{try{d.close()}catch(e){}}}
+async function dbPut(ad,st,k,v){const d=await dbAc(ad);if(!d)return false;try{if(!d.objectStoreNames.contains(st))return false;return await new Promise(res=>{try{const t=d.transaction(st,'readwrite');const s=t.objectStore(st);s.keyPath!=null?s.put(v):s.put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false);t.onabort=()=>res(false)}catch(e){res(false)}})}finally{try{d.close()}catch(e){}}}
+async function dbDel(ad,st,k){const d=await dbAc(ad);if(!d)return false;try{if(!d.objectStoreNames.contains(st))return false;return await new Promise(res=>{try{const t=d.transaction(st,'readwrite');t.objectStore(st).delete(k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)}catch(e){res(false)}})}finally{try{d.close()}catch(e){}}}
+const ortGet=k=>dbGet('yb_ortak','kv',k),ortPut=(k,v)=>dbPut('yb_ortak','kv',k,v);
+
+// ---------- değer kodlama (klasör tutamaçları yol tanımına çevrilir) ----------
+const ATLA={};
+function kodla(v,hs,d){d=d||0;if(d>60)throw ATLA;
+ if(v===undefined)return{$u:1};if(v===null||typeof v==='boolean'||typeof v==='string')return v;
+ if(typeof v==='number')return isFinite(v)?v:{$n:String(v)};if(typeof v==='bigint')return{$b:String(v)};
+ if(typeof v!=='object')throw ATLA;
+ if(gercekH(v)){hs.push(v);return{$h:hs.length-1}}
+ if(v instanceof Date)return{$d:+v};
+ if(typeof Blob!=='undefined'&&v instanceof Blob)throw ATLA;if(v instanceof ArrayBuffer||ArrayBuffer.isView(v))throw ATLA;
+ if(Array.isArray(v))return v.map(x=>kodla(x,hs,d+1));
+ if(v instanceof Map)return{$m:[...v].map(([a,b])=>[kodla(a,hs,d+1),kodla(b,hs,d+1)])};
+ if(v instanceof Set)return{$s:[...v].map(x=>kodla(x,hs,d+1))};
+ if(v instanceof RegExp)return{$r:[v.source,v.flags]};
+ const o={};let dolar=false;for(const k of Object.keys(v)){if(k[0]==='$')dolar=true;o[k]=kodla(v[k],hs,d+1)}return dolar?{$o:o}:o}
+function coz(v,hs){if(v===null||typeof v!=='object')return v;if(Array.isArray(v))return v.map(x=>coz(x,hs));
+ if('$u'in v)return undefined;if('$n'in v)return Number(v.$n);if('$b'in v)return BigInt(v.$b);if('$h'in v)return hs[v.$h];if('$d'in v)return new Date(v.$d);
+ if('$m'in v)return new Map(v.$m.map(([a,b])=>[coz(a,hs),coz(b,hs)]));if('$s'in v)return new Set(v.$s.map(x=>coz(x,hs)));if('$r'in v)return new RegExp(v.$r[0],v.$r[1]);
+ const src='$o'in v?v.$o:v,o={};for(const k of Object.keys(src))o[k]=coz(src[k],hs);return o}
+
+// ---------- izin ----------
+async function izin(h,yaz,iste){if(!h)return false;if(typeof h.queryPermission!=='function')return true;const o={mode:yaz?'readwrite':'read'};try{if((await h.queryPermission(o))==='granted')return true;if(iste&&(await h.requestPermission(o))==='granted')return true}catch(e){}return false}
+
+// ---------- yerel anlık görüntü ----------
+// anahtar biçimi: "ls:<anahtar>" | "idb:<db>/<store>:<JSON anahtar>"
+async function anlik(){const E={},HS={};
+ try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||UCUCU_LS.test(k))continue;const v=localStorage.getItem(k);if(v==null||v.length>DEGER_SINIR)continue;E['ls:'+k]={v,h:fnv('s'+v)}}}catch(e){}
+ for(const [db,st,suz] of H.cfg.dbs){const r=await dbHepsi(db,st);if(!r)continue;
+  for(const [k,v] of r.out){const ks=typeof k==='string'?k:JSON.stringify(k);if(db==='yb_ortak'&&UCUCU_KV.test(ks))continue;if(suz&&!suz(ks,v))continue;
+   const hs=[];let kv;try{kv=kodla(v,hs)}catch(e){continue}let s;try{s=JSON.stringify(kv)}catch(e){continue}if(s.length>DEGER_SINIR)continue;
+   const hn=hs.map(h=>h.kind[0]+':'+h.name).join('|');const key='idb:'+db+'/'+st+':'+JSON.stringify(k);E[key]={v:kv,h:fnv(s+'#'+hn),kp:r.kp!=null,hs:hs.length?hs:undefined};if(hs.length)HS[key]=hs}}
+ return E}
+
+// ---------- tutamaç tanımı (yol + parmak izi) ----------
+async function parmak(h){const a=[];if(h.kind!=='directory')return a;if(!(await izin(h,false,false)))return null;try{for await(const n of h.keys()){a.push(n);if(a.length>=400)break}}catch(e){return null}return a.sort().slice(0,40)}
+async function tanim(h,kok,eski){const d={n:h.name,k:h.kind,p:null,f:null};
+ if(kok&&kok.h){try{const p=await kok.h.resolve(h);if(p)d.p=p}catch(e){}}
+ d.f=await parmak(h);if(!d.f&&eski&&eski.n===d.n){d.f=eski.f;if(!d.p)d.p=eski.p}if(!d.f)d.f=[];return d}
+
+// ---------- disk: hafıza klasörü ----------
+async function kokAl(){const h=await ortGet('ybh_kok');return gercekH(h)?{h}:null}
+async function kayitAl(){
+ try{if(typeof HFS_ON!=='undefined'&&HFS_ON&&typeof hfsRoot==='function'){const r=hfsRoot('kayit');if(r)return r.name===KAYIT?r:await r.getDirectoryHandle(KAYIT,{create:true})}}catch(e){}
+ const c=[await ortGet('kayit')];if(H.cfg.kayitYedek){try{c.push(await H.cfg.kayitYedek())}catch(e){}}
+ for(const h of c)if(h&&typeof h.getDirectoryHandle==='function')return h;return null}
+async function hafizaKlasorleri(yaz){const out=[];const k=await kayitAl();if(k&&await izin(k,yaz,false)){try{out.push({h:await k.getDirectoryHandle(DIRN,{create:!!yaz}),yer:'kayıt klasörü › '+DIRN,ana:true})}catch(e){}}
+ const kk=await kokAl();if(kk&&await izin(kk.h,yaz,false)){try{const d=await kk.h.getDirectoryHandle(DIRN,{create:!!yaz});let ayni=false;for(const x of out){try{if(await x.h.isSameEntry(d))ayni=true}catch(e){}}if(!ayni)out.push({h:d,yer:kk.h.name+' › '+DIRN,ana:!out.length})}catch(e){}}
+ return out}
+async function gzYaz(dir,ad,obj){const s=JSON.stringify(obj);let b=new Blob([s]);if(typeof CompressionStream!=='undefined'){try{b=await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).blob()}catch(e){}}
+ const tmp=ad+'.yaz';const fh=await dir.getFileHandle(tmp,{create:true});const w=await fh.createWritable();await w.write(b);await w.close();
+ try{if(typeof fh.move==='function'){await fh.move(ad);return}}catch(e){}const f2=await dir.getFileHandle(ad,{create:true});const w2=await f2.createWritable();await w2.write(b);await w2.close();try{await dir.removeEntry(tmp)}catch(e){}}
+async function gzOku(fileH){const f=await fileH.getFile();const ab=new Uint8Array(await f.slice(0,2).arrayBuffer());let txt;
+ if(ab[0]===0x1f&&ab[1]===0x8b){txt=await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text()}else txt=await f.text();const o=JSON.parse(txt);return o&&o.fmt===FMT?o:null}
+async function dosyalariOku(dir){const out=[];try{for await(const [ad,h] of dir.entries()){if(h.kind==='file'&&/\.ybhafiza$/i.test(ad)){try{const o=await gzOku(h);if(o)out.push(o)}catch(e){}}}}catch(e){}return out}
+
+// ---------- birleştir: her anahtar için en yeni kayıt ----------
+const benim=k=>{if(!k.startsWith('idb:'))return true;const m=/^idb:([^/]+)\/([^:]+):/.exec(k);return !!m&&H.cfg.dbs.some(d=>d[0]===m[1]&&d[1]===m[2])};
+function birlestir(dosyalar){const M={};for(const d of dosyalar){for(const [k,e] of Object.entries(d.e||{})){if(!benim(k))continue;if(!M[k]||(e.t||0)>(M[k].t||0))M[k]={...e,_kok:d.kok,_kim:d.kim}}}return M}
+
+// ---------- tutamaç çözme (yeni tarayıcıda yolu izleyerek ya da dizinden bularak) ----------
+async function yolIzle(kok,p,kind){let d=kok;for(let i=0;i<p.length;i++){const son=i===p.length-1;if(son&&kind==='file')return await d.getFileHandle(p[i]);d=await d.getDirectoryHandle(p[i])}return d}
+async function tutamacBul(t,kokAdi){const kk=await kokAl();
+ if(kk&&t.p){try{const h=await yolIzle(kk.h,t.p,t.k);if(h&&h.name===t.n)return h}catch(e){}}
+ const ix=H.dizin;if(!ix)return null;const aday=ix.get(t.n)||[];let en=null,enP=-1;
+ for(const a of aday){if(a.h.kind!==t.k)continue;let p=0;if(t.p){const ap=a.p;for(let i=1;i<=Math.min(ap.length,t.p.length);i++){if(ap[ap.length-i]===t.p[t.p.length-i])p+=3;else break}}
+  if(t.f&&t.f.length&&a.h.kind==='directory'){const f=await parmak(a.h);if(f){const s=new Set(f);let o=0;for(const x of t.f)if(s.has(x))o++;p+=Math.round(10*o/t.f.length)}}
+  if(p>enP){enP=p;en=a.h}}
+ if(en&&(aday.length===1||enP>=4))return en;return null}
+
+// ---------- geri yükleme ----------
+async function uygula(k,e){if(e.sil){if(k.startsWith('ls:')){try{localStorage.removeItem(k.slice(3))}catch(x){}return true}const m=/^idb:([^/]+)\/([^:]+):(.*)$/.exec(k);if(!m)return false;let key;try{key=JSON.parse(m[3])}catch(x){return false}return dbDel(m[1],m[2],key)}
+ const hs=[];if(e.hs&&e.hs.length){for(const t of e.hs){const h=await tutamacBul(t,e._kok&&e._kok.n);if(!h)return false;hs.push(h)}}
+ if(k.startsWith('ls:')){lsS(k.slice(3),e.v);return true}
+ const m=/^idb:([^/]+)\/([^:]+):(.*)$/.exec(k);if(!m)return false;const v=coz(e.v,hs);let key;try{key=JSON.parse(m[3])}catch(x){return false}
+ const kendi=H.cfg.dbs.some(d=>d[0]===m[1]&&d[1]===m[2]);for(let i=0;i<(kendi?30:1);i++){if(await dbPut(m[1],m[2],key,v))return true;if(kendi)await sleep(2000)}return false}
+
+async function senkron(ilk){const klas=await hafizaKlasorleri(false);if(!klas.length)return 0;let dos=[];for(const k of klas)dos=dos.concat(await dosyalariOku(k.h));
+ dos=dos.filter(d=>H.cfg.okunacak.includes(d.kim));if(!dos.length)return 0;H.dosyalar=dos.map(d=>({kim:d.kim,at:d.at,kaynak:d.kaynak}));
+ const F=birlestir(dos),L=await anlik(),M=J(lsG('ybh_m_'+H.kim),{});let n=0,bas=0;
+ for(const [k,e] of Object.entries(F)){if(k.startsWith('ls:')&&UCUCU_LS.test(k.slice(3)))continue;const l=L[k];
+  if(e.sil){if(l&&M[k]!==undefined&&l.h===M[k]&&await uygula(k,e)){delete M[k];n++}continue}
+  if(l&&l.h===e.h){M[k]=e.h;continue}
+  const yerelDegisti=l&&M[k]!==undefined&&l.h!==M[k];if(yerelDegisti)continue;
+  if(l&&M[k]===undefined&&!ilk)continue; // hiç eşleşmemiş, bu tarayıcıda da olan ayar: yerel kazanır (yeni tarayıcıda disk kazanır)
+  if(await uygula(k,e)){M[k]=e.h;n++}else bas++}
+ lsS('ybh_m_'+H.kim,JSON.stringify(M));H.uygulanan+=n;if(n)log(`Disk hafızasından ${n} kayıt geri kondu${bas?` (${bas} tanesi için klasör bulunamadı)`:''}`);return n}
+
+// ---------- diske yazma ----------
+let yaziyor=false,sonImza='',sonYazT=0;
+async function yaz(zorla){if(yaziyor)return;yaziyor=true;try{const klas=await hafizaKlasorleri(true);if(!klas.length){H.durum=(await kokAl())||(await kayitAl())?'izin bekliyor':'yer yok';ciz();return}
+ const L=await anlik();const imza=fnv(Object.keys(L).sort().map(k=>k+'='+L[k].h).join(';'));if(!zorla&&imza===sonImza&&Date.now()-sonYazT<3600e3){H.durum='güncel';ciz();return}
+ let eski=null;for(const k of klas){try{const fh=await k.h.getFileHandle(H.kim+'.ybhafiza');eski=await gzOku(fh);break}catch(e){}}
+ const kk=await kokAl();const now=Date.now();const E={};const M=J(lsG('ybh_m_'+H.kim),{});
+ if(eski&&eski.e){for(const [k,o] of Object.entries(eski.e)){if(L[k])continue;if(o.sil){if(now-(o.t||0)<30*864e5)E[k]=o;continue}if(M[k]!==undefined){E[k]={sil:1,h:'-',t:now};delete M[k]}else E[k]=o}}
+ for(const [k,l] of Object.entries(L)){const o=eski&&eski.e&&eski.e[k];const e={v:l.v,h:l.h,t:o&&o.h===l.h?o.t:now};if(l.kp)e.kp=1;
+  if(l.hs){e.hs=[];for(let i=0;i<l.hs.length;i++)e.hs.push(await tanim(l.hs[i],kk,o&&o.hs&&o.hs[i]))}E[k]=e;M[k]=l.h}
+ const kayit=await kayitAl();let kayitYol=null;if(kk&&kayit&&gercekH(kayit)){try{kayitYol=await kk.h.resolve(kayit)}catch(e){}}
+ const gecmis=((eski&&eski.gecmis)||[]).filter(g=>g.kimlik!==kimlik).concat([{kimlik,kaynak:kaynak(),at:now}]).slice(-20);
+ const obj={fmt:FMT,sv:SURUM,kim:H.kim,ad:H.cfg.ad,at:now,kaynak:kaynak(),kimlik,kok:kk?{n:kk.h.name}:null,kayitYol,gecmis,e:E};
+ for(const k of klas){try{await gzYaz(k.h,H.kim+'.ybhafiza',obj)}catch(e){H.hata=e.message}}
+ try{const ana=klas[0].h;const y=await ana.getDirectoryHandle('yedek',{create:true});const gun=new Date().toISOString().slice(0,10);let var_=false;try{await y.getFileHandle(`${H.kim}_${gun}.ybhafiza`);var_=true}catch(e){}
+  if(!var_){await gzYaz(y,`${H.kim}_${gun}.ybhafiza`,obj);const ad=[];for await(const n of y.keys())if(n.startsWith(H.kim+'_')&&n.endsWith('.ybhafiza'))ad.push(n);ad.sort();for(const n of ad.slice(0,Math.max(0,ad.length-14))){try{await y.removeEntry(n)}catch(e){}}}}catch(e){}
+ lsS('ybh_m_'+H.kim,JSON.stringify(M));lsS('ybh_kimlik',kimlik);sonImza=imza;sonYazT=now;H.yazilan={at:now,yer:klas.map(k=>k.yer),n:Object.keys(E).length};H.durum='güncel';H.hata=null;ciz()}
+ catch(e){H.hata=e.message;H.durum='hata';ciz()}finally{yaziyor=false}}
+
+// ---------- bilgisayardaki HERKÜL izlerini tara ----------
+const ATLA_D=/^(\$RECYCLE\.BIN|System Volume Information|Windows|Program Files.*|ProgramData|AppData|node_modules|\.git|Recovery|PerfLogs|MSOCache|\$WinREAgent|Config\.Msi)$/i;
+async function izTara(kok,ilerle){const R={kayit:[],hafiza:[],json:new Map(),hazir:[],kilit:[],yedek:[],havuz:[],salon:[],birl:[],n:0,dir:0,sure:0,yarim:false};const ix=new Map();const t0=Date.now();
+ const q=[[kok,[]]];
+ while(q.length){if(Date.now()-t0>180e3||R.n>400000){R.yarim=true;break}const [d,p]=q.shift();R.dir++;let pdf=0,man=false,pat=false;const alt=[];
+  try{for await(const [ad,h] of d.entries()){R.n++;
+   if(h.kind==='directory'){const pp=p.concat(ad);if(!ix.has(ad))ix.set(ad,[]);if(ix.get(ad).length<50)ix.get(ad).push({h,p:pp});
+    if(ad==='pat')pat=true;if(ad===DIRN)R.hafiza.push({h,p:pp});if(ad==='_hazir')R.hazir.push({h,p:pp});if(/^t[üu]m salonlar$/i.test(ad))R.salon.push({h,p:pp});
+    if(ad==='_birlestirildi'){R.birl.push({h,p:pp});continue}if(ATLA_D.test(ad))continue;if(p.length<8)alt.push([h,pp])}
+   else{if(/\.pdf$/i.test(ad))pdf++;else if(ad==='manifest.json')man=true;else if(/^herkul_(veri|aktarim|disa_aktarim)_.*\.json$/i.test(ad)){const kk=p.join('/');if(!R.json.has(kk))R.json.set(kk,{h:d,p,n:0});R.json.get(kk).n++}
+    else if(ad==='_calisan.lock')R.kilit.push({p});else if(/^(YBOTO|YBVB)/i.test(ad)||/^yb.*yedek.*\.json$/i.test(ad))R.yedek.push({p:p.concat(ad)})}
+   if(R.n%500===0){ilerle&&ilerle(R,p);await sleep(0)}}}catch(e){}
+  if(man&&(pat||d.name===KAYIT)){let m=null;try{m=JSON.parse(await (await (await d.getFileHandle('manifest.json')).getFile()).text())}catch(e){}R.kayit.push({h:d,p,hasta:m&&m.hasta||0,at:m&&(m.at||m.t||m.guncel)||0})}
+  else if(d.name===KAYIT)R.kayit.push({h:d,p,hasta:0,at:0});
+  if(pdf>=20)R.havuz.push({h:d,p,pdf});
+  q.push(...alt)}
+ R.sure=Date.now()-t0;H.dizin=ix;H.izler=R;ilerle&&ilerle(R,null);return R}
+
+// ---------- kök seçimi + tam kurtarma ----------
+async function kokSec(){if(!window.showDirectoryPicker){alert('Bu tarayıcı klasör seçmeyi desteklemiyor. HERKÜL için Chrome ya da Edge kullanın; ya da 🧠 panelinden hafıza dosyasını elle yükleyin.');return null}
+ let h;try{h=await showDirectoryPicker({id:'ybhkok',mode:'readwrite'})}catch(e){return null}await ortPut('ybh_kok',h);return h}
+async function kurtar(opt){opt=opt||{};const kok=await kokSec();if(!kok)return;panelAc();const goster=m=>{const e=document.getElementById('ybhp_is');if(e)e.innerHTML=m};
+ goster('🔎 Bilgisayardaki HERKÜL izleri aranıyor…');
+ const R=await izTara(kok,(r,p)=>goster(`🔎 Aranıyor… ${r.n.toLocaleString('tr-TR')} öğe, ${r.dir.toLocaleString('tr-TR')} klasör${p?' · '+esc(kok.name+'/'+p.join('/')).slice(0,140):''}<br>Bulunan: ${r.kayit.length} kayıt deposu · ${r.hafiza.length} hafıza · ${r.json.size} JSON klasörü · ${r.havuz.length} PDF klasörü`));
+ // hafıza dosyaları
+ let dos=[];for(const x of R.hafiza)dos=dos.concat(await dosyalariOku(x.h));
+ const kay=R.kayit.slice().sort((a,b)=>(b.hasta-a.hasta)||(b.at-a.at));const sat=[];let n=0;
+ H.yeniTarayici=true;
+ if(dos.length){const F=birlestir(dos.filter(d=>H.cfg.okunacak.includes(d.kim)));const L=await anlik();for(const [k,e] of Object.entries(F)){if(e.sil||(L[k]&&L[k].h===e.h))continue;if(L[k]&&!opt.hepsi)continue;if(await uygula(k,e))n++}
+  sat.push(`🧠 Disk hafızası bulundu (${dos.length} dosya, en yenisi ${tarih(Math.max(...dos.map(d=>d.at||0)))} · ${esc([...new Set(dos.map(d=>d.kaynak))].join(', '))}) → ${n} ayar / klasör geri kondu`)}
+ if(kay.length){const cur=await ortGet('kayit');if(H.cfg.kayitKur){try{await H.cfg.kayitKur(cur&&await izin(cur,true,false)?cur:kay[0].h)}catch(e){}}if(!cur||!(await izin(cur,true,false))){await ortPut('kayit',kay[0].h);n++;sat.push(`🗄 Kayıt deposu bağlandı: ${esc(kok.name+'/'+kay[0].p.join('/'))} (${kay[0].hasta} hasta)`)}}
+ if(!(await ortGet('pool'))&&R.salon.length){await ortPut('pool',R.salon[0].h);n++;sat.push(`📁 PDF havuzu bağlandı: ${esc(kok.name+'/'+R.salon[0].p.join('/'))}`)}
+ if(H.cfg.izlerKur){try{n+=(await H.cfg.izlerKur(R))||0}catch(e){}}
+ lsS('ybh_kimlik',kimlik);H.durum='kuruldu';
+ goster(sat.join('<br>')+`<br>${izOzet(R,kok)}<br><b>${n?'Her şey yerine kondu. Sayfa yenilenince program kaldığı yerden sürer.':'Yeni bir şey gerekmedi.'}</b><br><button class="ybh-b" id="ybhp_yenile">🔄 Yenile ve devam et</button>`);
+ const b=document.getElementById('ybhp_yenile');if(b)b.onclick=()=>location.reload();
+ await yaz(true)}
+function izOzet(R,kok){const yol=p=>esc(kok.name+(p.length?'/'+p.join('/'):''));const L=[];
+ L.push(`<b>Bulunan HERKÜL izleri</b> (${(R.sure/1000).toFixed(0)} sn, ${R.n.toLocaleString('tr-TR')} öğe${R.yarim?', süre sınırında durdu':''}):`);
+ L.push(`🗄 Kayıt depoları: ${R.kayit.length?R.kayit.map(x=>`${yol(x.p)} (${x.hasta} hasta)`).join(' · '):'yok'}${R.kayit.length>1?' — <i>birden çoksa HERKÜL › Arşivleri birleştir</i>':''}`);
+ L.push(`🧠 Hafıza: ${R.hafiza.length?R.hafiza.map(x=>yol(x.p)).join(' · '):'yok (ilk kez yazılacak)'}`);
+ L.push(`📄 JSON klasörleri: ${R.json.size?[...R.json.values()].map(x=>`${yol(x.p)} (${x.n})`).join(' · '):'yok'}`);
+ L.push(`📦 _hazir: ${R.hazir.length} · 🔒 _calisan.lock: ${R.kilit.length} · 💾 yedek: ${R.yedek.length} · _birlestirildi: ${R.birl.length}`);
+ L.push(`📁 PDF klasörleri: ${R.havuz.length} (${R.havuz.reduce((a,x)=>a+x.pdf,0).toLocaleString('tr-TR')} PDF)${R.salon.length?' · havuz: '+R.salon.map(x=>yol(x.p)).join(' · '):''}`);
+ return L.join('<br>')}
+
+// ---------- izin gidince tek tıkla geri aç ----------
+async function izinTazele(){const kk=await kokAl();if(!kk){const ky=await kayitAl();if(ky&&gercekH(ky)&&await izin(ky,true,true)){log('Kayıt klasörü izni verildi');await yaz(true);return true}return false}if(!(await izin(kk.h,true,true)))return false;
+ // kökten tüm tutamaçları yeniden türet (her biri kök izni altında açılır)
+ let dos=[];for(const k of await hafizaKlasorleri(false))dos=dos.concat(await dosyalariOku(k.h));const F=birlestir(dos.filter(d=>d.kim===H.kim||H.cfg.okunacak.includes(d.kim)));let n=0;
+ const L=await anlik();for(const [k,l] of Object.entries(L)){if(!l.hs)continue;let gerek=false;for(const h of l.hs)if(!(await izin(h,false,false)))gerek=true;if(!gerek)continue;const e=F[k];if(e&&e.h===l.h&&await uygula(k,e))n++}
+ log(`Kök klasör izni verildi${n?` · ${n} klasör yeniden bağlandı`:''}`);await yaz(true);if(n&&!sessionStorage.getItem('ybh_rl')){sessionStorage.setItem('ybh_rl','1');setTimeout(()=>location.reload(),600)}return true}
+
+// ---------- arayüz: köşe rozeti + panel ----------
+const CSS=`#ybhk{position:fixed;left:8px;bottom:8px;z-index:2147483600;display:flex;gap:6px;font:12px system-ui,Segoe UI,sans-serif}
+#ybhk a,#ybhk button{display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border-radius:16px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.92);color:#1f2937;cursor:pointer;text-decoration:none;box-shadow:0 1px 4px rgba(0,0,0,.15);font:inherit}
+#ybhk a:hover,#ybhk button:hover{background:#fff}#ybhk .uyari{background:#fef3c7;border-color:#f59e0b}#ybhk .claude{background:#d97757;color:#fff;border-color:#c2410c}
+#ybhp{position:fixed;inset:0;z-index:2147483601;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;font:14px system-ui,Segoe UI,sans-serif}
+#ybhp>div{background:#fff;color:#111827;max-width:760px;width:92vw;max-height:88vh;overflow:auto;border-radius:12px;padding:20px 22px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#ybhp h3{margin:0 0 8px;font-size:18px}#ybhp .m{color:#4b5563;font-size:13px}.ybh-b{padding:7px 12px;border-radius:8px;border:1px solid #0e7490;background:#0e7490;color:#fff;cursor:pointer;margin:6px 6px 0 0;font:inherit}.ybh-b.g{background:#fff;color:#0e7490}
+#ybhp_is{margin-top:10px;padding:10px;background:#f1f5f9;border-radius:8px;font-size:13px;line-height:1.55}`;
+function stil(){if(document.getElementById('ybhcss'))return;const s=document.createElement('style');s.id='ybhcss';s.textContent=CSS;(document.head||document.documentElement).appendChild(s)}
+async function ciz(){if(!document.body||!H.cfg)return;stil();let k=document.getElementById('ybhk');if(!k){k=document.createElement('div');k.id='ybhk';document.body.appendChild(k);
+  k.innerHTML=`<a class="claude" id="ybhc" href="${esc(CLAUDE.https)}" target="_blank" rel="noopener" title="Claude uygulamasını aç (yüklü değilse tarayıcıda açılır)">✳ Claude</a><button id="ybhb" title="Kalıcı hafıza">🧠</button>`;
+  document.getElementById('ybhc').onclick=claudeAc;document.getElementById('ybhb').onclick=()=>panelAc()}
+ const b=document.getElementById('ybhb');if(!b)return;const d=H.durum;const uy=d==='izin bekliyor'||d==='yer yok'||d==='hata';b.className=uy?'uyari':'';
+ b.textContent=d==='güncel'?'🧠 hafıza ✓':d==='izin bekliyor'?'🧠🔓 hafıza izni':d==='yer yok'?'🧠 hafıza yeri seç':d==='hata'?'🧠 ⚠':'🧠 '+d;
+ b.title=`Kalıcı hafıza: ${d}${H.yazilan?` · son yazma ${tarih(H.yazilan.at)}`:''}${H.son?'\n'+H.son:''}`;
+ const p=document.getElementById('ybhp_dur');if(p)p.innerHTML=await durumHtml()}
+async function durumHtml(){const kk=await kokAl(),ky=await kayitAl();const L=[];
+ L.push(`Durum: <b>${esc(H.durum)}</b>${H.hata?` · <span style="color:#b91c1c">${esc(H.hata)}</span>`:''}`);
+ L.push(`Kök klasör: <b>${kk?esc(kk.h.name):'seçilmedi'}</b>${kk?(await izin(kk.h,true,false)?' ✓':' (izin bekliyor)'):''} · Kayıt deposu: <b>${ky?esc(ky.name):'yok'}</b>`);
+ if(H.yazilan)L.push(`Son yazma: ${tarih(H.yazilan.at)} · ${H.yazilan.n} kayıt → ${esc(H.yazilan.yer.join(' + '))}`);
+ if(H.dosyalar&&H.dosyalar.length)L.push(`Diskteki hafızalar: ${H.dosyalar.map(d=>`${esc(d.kim)} ${tarih(d.at)} (${esc(d.kaynak)})`).join(' · ')}`);
+ L.push(`Bu tarayıcı: ${esc(kaynak())} · kimlik ${esc(kimlik)}${H.uygulanan?` · bu açılışta ${H.uygulanan} kayıt diskten geri kondu`:''}`);
+ let pr='';try{pr=navigator.storage&&navigator.storage.persisted?((await navigator.storage.persisted())?'kalıcı ✓':'kalıcı değil (tarayıcı silebilir)'):''}catch(e){}if(pr)L.push('Tarayıcı deposu: '+pr);return L.join('<br>')}
+function panelAc(ilk){stil();let p=document.getElementById('ybhp');if(p){p.remove()}p=document.createElement('div');p.id='ybhp';
+ p.innerHTML=`<div><h3>🧠 ${ilk?'Bu tarayıcı HERKÜL’ü ilk kez görüyor':'Kalıcı hafıza'}</h3>
+ <div class="m">${ilk?'Daha önceki çalışmalarınız bu tarayıcıda görünmüyor (başka tarayıcı / temizlenmiş veri / farklı adres). Sürücüyü (ör. <b>G:\\</b>) ya da HERKÜL klasörlerinin bulunduğu üst klasörü <b>bir kez</b> seçin: bilgisayardaki tüm HERKÜL depoları, hafıza, JSON’lar ve PDF havuzu bulunup kendiliğinden yerine konur.':'Tarayıcı hafızası (ayarlar, klasörler, yarım görevler) diske yazılır; hangi tarayıcıyla açılırsa açılsın oradan geri gelir. En iyisi sürücünün kendisini (ör. <b>G:\\</b>) kök seçmektir.'}</div>
+ <div id="ybhp_dur" class="m" style="margin-top:8px"></div>
+ <div><button class="ybh-b" id="ybhp_kur">📁 ${ilk?'Sürücüyü seç ve hafızamı getir':'Kök klasör seç + izleri tara'}</button>
+ <button class="ybh-b g" id="ybhp_izin">🔓 İzinleri tek tıkla aç</button><button class="ybh-b g" id="ybhp_yaz">💾 Şimdi diske yaz</button>
+ <button class="ybh-b g" id="ybhp_ind">⬇ Hafızayı indir</button><button class="ybh-b g" id="ybhp_yuk">⬆ Hafıza dosyası yükle</button>
+ <button class="ybh-b g" id="ybhp_kap">${ilk?'Şimdilik geç':'Kapat'}</button></div><div id="ybhp_is"></div></div>`;
+ document.body.appendChild(p);const q=id=>document.getElementById(id);
+ q('ybhp_kur').onclick=()=>{p.dataset.kilit='1';kurtar({hepsi:!!ilk})};q('ybhp_kap').onclick=()=>{p.remove();if(ilk)lsS('ybh_ertele',String(Date.now()))};
+ q('ybhp_izin').onclick=async()=>{const ok=await izinTazele();q('ybhp_is').innerHTML=ok?'✓ İzin verildi, klasörler yeniden bağlandı.':'Kök klasör yok ya da izin verilmedi — önce “Kök klasör seç”.'};
+ q('ybhp_yaz').onclick=async()=>{await yaz(true);q('ybhp_is').innerHTML=H.durum==='güncel'?'✓ Diske yazıldı.':'Yazılamadı: '+esc(H.hata||H.durum)};
+ q('ybhp_ind').onclick=async()=>{const L=await anlik();const E={};for(const [k,l] of Object.entries(L)){E[k]={v:l.v,h:l.h,t:Date.now()};if(l.hs)E[k].hs=await Promise.all(l.hs.map(h=>tanim(h,null)))}
+  const b=new Blob([JSON.stringify({fmt:FMT,sv:SURUM,kim:H.kim,at:Date.now(),kaynak:kaynak(),kimlik,e:E})],{type:'application/octet-stream'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`${H.kim}_${new Date().toISOString().slice(0,10)}.ybhafiza`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+ q('ybhp_yuk').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.ybhafiza';i.multiple=true;i.onchange=async()=>{let n=0;const dos=[];for(const f of i.files){try{const ab=new Uint8Array(await f.slice(0,2).arrayBuffer());const t=ab[0]===0x1f&&ab[1]===0x8b?await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text():await f.text();const o=JSON.parse(t);if(o.fmt===FMT)dos.push(o)}catch(e){}}
+  const F=birlestir(dos.filter(d=>H.cfg.okunacak.includes(d.kim)));for(const [k,e] of Object.entries(F)){if(await uygula(k,e))n++}q('ybhp_is').innerHTML=`✓ ${n} kayıt geri kondu (klasörler için kök seçilmiş olmalı). <button class="ybh-b" onclick="location.reload()">🔄 Yenile</button>`};i.click()};
+ ciz()}
+
+// ---------- Claude kısayolu: önce yüklü uygulama, açılmazsa tarayıcı ----------
+const CLAUDE={app:'claude://claude.ai/code/project/chan_014HUP9fUTLHw6RTnkHpHW6U',https:'https://claude.ai/code/project/chan_014HUP9fUTLHw6RTnkHpHW6U'};
+function claudeAc(ev){try{ev&&ev.preventDefault()}catch(e){}let gitti=false;const isa=()=>{gitti=true};window.addEventListener('blur',isa,{once:true});document.addEventListener('visibilitychange',isa,{once:true});
+ try{const f=document.createElement('iframe');f.style.display='none';f.src=CLAUDE.app;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)}catch(e){}
+ setTimeout(()=>{window.removeEventListener('blur',isa);if(!gitti&&document.visibilityState==='visible'&&document.hasFocus())window.open(CLAUDE.https,'_blank','noopener')},3000)}
+H.claudeAc=claudeAc;H.CLAUDE=CLAUDE;
+
+// ---------- kurulum ----------
+H.kur=function(cfg){if(H.cfg)return;H.cfg=Object.assign({ad:'',dbs:[],okunacak:null,kayitYedek:null,kayitKur:null,izlerKur:null,ilkMi:null},cfg);H.kim=H.cfg.kim;if(!H.cfg.okunacak)H.cfg.okunacak=[H.kim,H.cfg.es].filter(Boolean);
+ const basla=async()=>{try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
+  ciz();await sleep(2500);
+  // yeni tarayıcı mı? (bu adreste daha önce hiç hafıza kimliği yok ve uygulama boş)
+  let bos=!lsG('ybh_kimlik');if(bos&&H.cfg.ilkMi){try{bos=await H.cfg.ilkMi()}catch(e){}}H.yeniTarayici=bos;
+  let n=0;try{n=await senkron(bos)}catch(e){H.hata=e.message}
+  if(n){const son=+lsG('ybh_rlT')||0;if(Date.now()-son>10*60e3){lsS('ybh_rlT',String(Date.now()));lsS('ybh_kimlik',kimlik);log(`${n} kayıt diskten geri kondu — program bu hafızayla yeniden açılıyor`);await sleep(800);location.reload();return}}
+  if(bos&&!n&&!(await kokAl())&&!(await kayitAl())&&window.showDirectoryPicker){const er=+lsG('ybh_ertele')||0;if(Date.now()-er>6*3600e3)panelAc(true)}
+  await yaz(false);
+  setInterval(()=>yaz(false),5*60e3);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')yaz(false)});
+  // kök izni gitmişse ilk tıklamada tek izinle geri aç
+  const hedef=async()=>{const kk=await kokAl();if(kk)return kk.h;const ky=await kayitAl();return ky&&gercekH(ky)?ky:null};
+  const tik=async()=>{const h=await hedef();if(h&&!(await izin(h,true,false))&&lsG('ybh_otoIzin')!=='0'){document.removeEventListener('pointerdown',tik,true);izinTazele()}};
+  document.addEventListener('pointerdown',tik,true);
+  setInterval(async()=>{const h=await hedef();if(h&&!(await izin(h,true,false))&&H.durum!=='izin bekliyor'){H.durum='izin bekliyor';ciz();document.addEventListener('pointerdown',tik,true)}},60e3)};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',basla);else basla()};
+H.dbGet=dbGet;H.dbPut=dbPut;H.ortGet=ortGet;H.yaz=yaz;H.senkron=senkron;H.izTara=izTara;H.kurtar=kurtar;H.panel=panelAc;H.anlik=anlik;H.izinTazele=izinTazele;
+})();
+
+</script>
+<script>
+// r103: kalıcı hafıza ayarları (bu uygulamaya özgü)
+YBHAFIZA.kur({kim:'ana',es:'on',ad:'HERKÜL',
+ dbs:[['yb_otomasyon','cfg',k=>!/^(anCache_|anCachePrev_|mbCache_)/.test(k)],['yb_ortak','kv']],
+ kayitYedek:async()=>{const r=await YBHAFIZA.dbGet('yb_otomasyon','cfg','saveDir');return r&&r.v},
+ kayitKur:async h=>{const r=await YBHAFIZA.dbGet('yb_otomasyon','cfg','saveDir');if(!r||!r.v)await YBHAFIZA.dbPut('yb_otomasyon','cfg','saveDir',{k:'saveDir',v:h})},
+ ilkMi:async()=>{const r=await YBHAFIZA.dbGet('yb_otomasyon','cfg','saveDir');return !(r&&r.v)&&!(await YBHAFIZA.ortGet('kayit'))}});
+</script>
 </body>
 </html>
