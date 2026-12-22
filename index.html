@@ -4327,15 +4327,24 @@ async function ybjRead(name){try{const f=await (await YBJDIR.getFileHandle(name)
 // r81 — bellek güvenli: .ybj'ler en çok 20 dosya / ~24 MB'lık partiler hâlinde açılır; bir parti bitmeden sonraki açılmaz,
 // bitince o partinin ön okuma kayıtları (PREREAD) silinir → binlerce hazır veri de belleği doldurmaz
 {const _impY=window.importFiles;let YB_N=20,YB_B=24e6;
- const ybProx=async(Y,have)=>{const prox=[];for(const f of Y){try{let j=JSON.parse(await f.text());if(window.YBJSON)j=YBJSON.norm(j);if(!j||j.fmt!=='ybj1'||!j.src)continue;const px=new File([''],j.src.name,{type:j.kind==='txt'?'text/plain':'application/pdf',lastModified:j.src.lm});
+ // r106 — Ön İşleyici'nin okuduğu Excel kayıtları (kind:'excel', xls:[{name,rows}]): r57 Excel özümseme motoruna verilir.
+ // Değişmemiş Excel (ad+boyut+tarih, cfg xlJson) yeniden işlenmez; kaydı işlenen hasta arşivden silinmişse yeniden işlenir.
+ let XQ=[];const xlKayit=async(force)=>{const Q=XQ;XQ=[];const T={ok:0,er:0,sk:0,up:0};if(!Q.length)return T;let S={};try{S=((await dbGet('cfg','xlJson'))||{}).v||{}}catch(e){}
+  for(const j of Q){const k=j.src.rel,s=j.src.size+'|'+j.src.lm,p=S[k];if(!force&&p&&p.s===s&&p.p&&META.has(p.p)){T.sk++;continue}
+   const f=new File([''],j.src.name,{lastModified:j.src.lm});f.__sheets=j.xls;const R=await xlAbsorb([f],{quiet:true});if(!R||R.hata.length){T.er++;try{dg('uyarı',`📊 Excel kaydı işlenemedi: ${j.src.name}`,(R&&R.hata||[]).join('\n'))}catch(e){}continue}
+   T.ok++;if(p)T.up++;if(R.atla.length)try{dg('işlem',`📊 ${j.src.name}: bazı sayfalar işlenmedi`,R.atla.join('\n'))}catch(e){}
+   S[k]={s,p:[...R.hasta][0]||''};await setCfg('xlJson',S)}
+  return T};
+ const ybProx=async(Y,have)=>{const prox=[];for(const f of Y){try{let j=JSON.parse(await f.text());if(window.YBJSON)j=YBJSON.norm(j);if(!j||j.fmt!=='ybj1'||!j.src)continue;if(Array.isArray(j.xls)){XQ.push(j);continue}const px=new File([''],j.src.name,{type:j.kind==='txt'?'text/plain':'application/pdf',lastModified:j.src.lm});
   const base=(f.webkitRelativePath||'').split('/')[0];try{Object.defineProperty(px,'size',{value:j.src.size});Object.defineProperty(px,'webkitRelativePath',{value:(base?base+'/':'')+j.src.rel})}catch(e){}PREREAD.set(px,Promise.resolve(ybjUnpack(j)));if(j.pat&&j.pat.id){const pp=px.webkitRelativePath||px.name;TXTF.set(pp,j.pat.id);if(j.pat.ad)TXTN.set(pp,j.pat.ad)}prox.push(px);have.add(px.name+'|'+px.size)}catch(e){console.warn('ybj',f.name,e)}}return prox};
  window.importFiles=async function(list,opt={}){if(window.VZ){const v=VZ();YB_N=v.batchN;YB_B=v.batchB}const L=[...list];const Y=L.filter(f=>/\.ybj$/i.test(f.name));if(!Y.length)return _impY(list,opt);
  const rest=L.filter(f=>!/\.(ybj|json)$/i.test(f.name)),G=[],have=new Set();let g=[],b=0;
  for(const f of Y){if(g.length&&(g.length>=YB_N||b+f.size>YB_B)){G.push(g);g=[];b=0}g.push(f);b+=f.size}if(g.length)G.push(g);
  let r;for(let i=0;i<G.length;i++){const last=i===G.length-1;
   if(i){await sleep(0);for(let w=0;BUSY&&w<1200;w++)await sleep(500);try{const m=performance.memory;for(let w=0;m&&w<40&&m.usedJSHeapSize>(window.VZ?VZ().heapWait:0.55)*m.jsHeapSizeLimit;w++)await sleep(1500)}catch(e){}}
-  const prox=await ybProx(G[i],have);const part=last?[...rest.filter(f=>!have.has(f.name+'|'+f.size)),...prox]:prox;if(!part.length)continue;
-  try{r=await _impY(part,opt)}finally{prox.forEach(p=>PREREAD.delete(p))}}
+  const prox=await ybProx(G[i],have);const part=last?[...rest.filter(f=>!have.has(f.name+'|'+f.size)),...prox]:prox;
+  if(part.length)try{r=await _impY(part,opt)}finally{prox.forEach(p=>PREREAD.delete(p))}
+  if(XQ.length){const x=await xlKayit(!!opt.force);const q=r&&typeof r==='object'?r:{};r=Object.assign({},q);for(const k in x)r[k]=(+q[k]||0)+x[k]}}
  return r}}
 
 </script>
@@ -7674,7 +7683,7 @@ async function xlAbsorb(files,opt){opt=opt||{};files=[...(files||[])].filter(f=>
  try{let KOD={};try{KOD=((await dbGet('cfg','xlKod'))||{}).v||{}}catch(e){}let kodCh=false;
   const byName=new Map();for(const [k,m] of META){const n=mgName(m.ad);if(!n)continue;const a=byName.get(n);if(a)a.push(k);else byName.set(n,[k])}
   const PC=new Map();const getP=async prot=>{let o=PC.get(prot);if(o)return o;let P=await dbGet('pat',prot),neu=false;if(!P){P={prot,ad:'',dob:'',files:[],entries:[],docs:[]};neu=true}o={P,neu,ent:new Map(),fids:new Set(),clin:false,T0:{}};PC.set(prot,o);return o};
-  for(const f of files){let SH;try{const real=f.__lazy&&typeof hfsReal==='function'?await hfsReal(f):f;SH=await xlSheets(await real.arrayBuffer(),f.name)}catch(e){T.hata.push(`${f.name}: ${e.message}`);continue}T.dosya++;
+  for(const f of files){let SH;try{const real=f.__lazy&&typeof hfsReal==='function'?await hfsReal(f):f;SH=f.__sheets||await xlSheets(await real.arrayBuffer(),f.name)}catch(e){T.hata.push(`${f.name}: ${e.message}`);continue}T.dosya++;
    const names=SH.map(s=>nz(s.name));const own=names.some(n=>/de[gğ]i[sş]ken s[oö]zl[uü][gğ][uü]|uygunluk ak[ıi][sş][ıi]|kaynak do[gğ]rulama|s[uü]tun a[cç][ıi]klamalar[ıi]|y[oö]ntem/.test(n));
    // 1) kod listesi (olgu kodu ↔ protokol) varsa öğren
    for(const S of SH){const pl=xlPlan(S.rows);if(!pl)continue;const ck=pl.cols.find(c=>c.k==='kod'),cp=pl.cols.find(c=>c.k==='prot');if(ck&&cp){for(let i=pl.first;i<S.rows.length;i++){const r=S.rows[i]||[],a=String(r[ck.i]==null?'':r[ck.i]).trim(),b=String(r[cp.i]==null?'':r[cp.i]).trim().replace(/\.0+$/,'');if(a&&b&&KOD[a]!==b){KOD[a]=b;kodCh=true;T.kod++}}S._kod=pl.cols.filter(c=>c.k!=='kod'&&c.k!=='prot'&&c.k!=='bos').length<=2}}
@@ -7739,7 +7748,7 @@ async function xlAbsorb(files,opt){opt=opt||{};files=[...(files||[])].filter(f=>
   try{dg('işlem',`📊 Excel özümsendi: ${T.dosya} dosya · ${T.sayfa} sayfa · ${T.satir} satır → ${T.hasta.size} hasta (${T.yeni} yeni) · ${T.lab} laboratuvar değeri · ${T.alan} klinik alan · ${T.ham} diğer hücre${T.esz?` · eşleşmeyen ${T.esz} satır`:''}`)}catch(e){}
   if(!opt.quiet)xlReport(T);else if(T.hasta.size)toast(`📊 Excel: ${T.hasta.size} hastanın verisi veritabanına işlendi (${T.lab} lab · ${T.alan} klinik alan · ${T.ham} diğer hücre)`);
   return T}
- catch(e){console.warn('excel özümseme',e);if(!opt.quiet)alert('Excel işlenemedi: '+e.message);return T}finally{XLA.busy=false}}
+ catch(e){console.warn('excel özümseme',e);T.hata.push(e.message);if(!opt.quiet)alert('Excel işlenemedi: '+e.message);return T}finally{XLA.busy=false}}
 function xlReport(T){const d=document.createElement('div');d.className='pinov';d.style.zIndex=3600;const li=(a,b)=>`<tr><td>${a}</td><td style="text-align:right"><b>${b}</b></td></tr>`;
  const lab=T.cols.filter(c=>/^laboratuvar/.test(c[3])).length,fl=T.cols.filter(c=>/^klinik alan/.test(c[3])).length,hm=T.cols.filter(c=>/^ham sütun/.test(c[3])).length;
  d.innerHTML=`<div class="pinbox" style="max-width:860px;width:94vw;text-align:left;max-height:92vh;overflow:auto"><h3>📊 Excel verisi veritabanına işlendi</h3>
@@ -8755,7 +8764,8 @@ Y300_STUDIES.forEach(s=>{const c=s.card;for(const k in c){const m=/^@(E[123])$/.
 <script>
 // =====================================================================
 // YB-JSON STANDARDI (sv 1) — Ön İşleyici ve HERKÜL'de BİREBİR AYNI kod (iki dosyada da aynen durur)
-//  Standart kayıt  : {"fmt":"ybj1","src":{rel,name,size,lm},"kind":"pdf"|"txt","jv":N,"pat"?:{id,ad},"np","ocr","at","ms","pages":[[[str,x,y,w,ocr?]...]]}
+//  Standart kayıt  : {"fmt":"ybj1","src":{rel,name,size,lm},"kind":"pdf"|"txt"|"excel","jv":N,"pat"?:{id,ad},"np","ocr","at","ms","pages":[[[str,x,y,w,ocr?]...]]}
+//                    Excel kaydında (r106) "xls":[{name,rows:[[hücre]...]}...] bulunur, "pages" boştur
 //  Standart paket  : 1. satır başlık {"fmt":"herkul-paket1","std":"yb-json","sv":1,"grup":..,"n":..,"parca":..,"parcaSay":..,...,"files":[
 //                    sonra her kayıt ayrı satırda, en sonda ]}
 //  TANINAN ESKİ / STANDART OLMAYAN KUŞAKLAR (hepsi standart kayda çevrilir):
@@ -8787,7 +8797,7 @@ function norm(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;
  const rel=String(s.rel??s.path??s.yol??o.rel??o.path??s.name??o.name??o.ad_dosya??'').replace(/\\/g,'/').replace(/^\.?\//,'');if(!rel)return null;
  const name=String(s.name??o.name??rel.split('/').pop());
  const src=Object.assign({},s,{rel,name,size:num(s.size??o.size),lm:num(s.lm??s.lastModified??o.lm)});
- const kind=o.kind==='txt'||o.kind==='pdf'?o.kind:/\.txt$/i.test(name)?'txt':'pdf';
+ const kind=o.kind==='txt'||o.kind==='pdf'||o.kind==='excel'?o.kind:/\.txt$/i.test(name)?'txt':'pdf';
  let pat=o.pat;if(!pat&&(o.prot||o.hastaNo||o.hasta_no))pat={id:String(o.prot||o.hastaNo||o.hasta_no),ad:String(o.ad||o.hastaAdi||'')};
  const r={fmt:RF,src,kind,jv:num(o.jv)};if(pat&&pat.id)r.pat=Object.assign({},pat,{id:String(pat.id)});
  r.np=num(o.np)||pages.length;r.ocr=o.ocr?1:0;r.at=num(o.at)||src.lm||0;if(o.ms!=null)r.ms=num(o.ms);
