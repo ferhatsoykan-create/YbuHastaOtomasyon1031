@@ -4330,8 +4330,10 @@ async function ybjRead(name){try{const f=await (await YBJDIR.getFileHandle(name)
  // r106 — Ön İşleyici'nin okuduğu Excel kayıtları (kind:'excel', xls:[{name,rows}]): r57 Excel özümseme motoruna verilir.
  // Değişmemiş Excel (ad+boyut+tarih, cfg xlJson) yeniden işlenmez; kaydı işlenen hasta arşivden silinmişse yeniden işlenir.
  let XQ=[];const xlKayit=async(force)=>{const Q=XQ;XQ=[];const T={ok:0,er:0,sk:0,up:0};if(!Q.length)return T;let S={};try{S=((await dbGet('cfg','xlJson'))||{}).v||{}}catch(e){}
+  // r108: yatış tarihi taşıyan Excel'ler önce; dosya yolu aynı adlı Excel'leri ayırır
+  const yt=new Map(Q.map(j=>[j,j.xls.some(x=>{try{const p=xlPlan(x.rows);return p&&p.cols.some(c=>c.k==='fld'&&c.f==='yatis')}catch(e){return false}})?0:1]));Q.sort((a,b)=>yt.get(a)-yt.get(b));
   for(const j of Q){const k=j.src.rel,s=j.src.size+'|'+j.src.lm,p=S[k];if(!force&&p&&p.s===s&&p.p&&META.has(p.p)){T.sk++;continue}
-   const f=new File([''],j.src.name,{lastModified:j.src.lm});f.__sheets=j.xls;const R=await xlAbsorb([f],{quiet:true});if(!R||R.hata.length){T.er++;try{dg('uyarı',`📊 Excel kaydı işlenemedi: ${j.src.name}`,(R&&R.hata||[]).join('\n'))}catch(e){}continue}
+   const f=new File([''],j.src.name,{lastModified:j.src.lm});f.__sheets=j.xls;f._path=j.src.rel;const R=await xlAbsorb([f],{quiet:true});if(!R||R.hata.length){T.er++;try{dg('uyarı',`📊 Excel kaydı işlenemedi: ${j.src.name}`,(R&&R.hata||[]).join('\n'))}catch(e){}continue}
    T.ok++;if(p)T.up++;if(R.atla.length)try{dg('işlem',`📊 ${j.src.name}: bazı sayfalar işlenmedi`,R.atla.join('\n'))}catch(e){}
    S[k]={s,p:[...R.hasta][0]||''};await setCfg('xlJson',S)}
   return T};
@@ -5461,7 +5463,7 @@ async function mergePat(src,dst,why){if(src===dst)return false;const S=await dbG
  const fk=new Set((D.files||[]).map(f=>f.fid));(S.files||[]).forEach(f=>{if(!fk.has(f.fid)){D.files.push(f);fk.add(f.fid)}});
  D.entries=(D.entries||[]).concat(S.entries||[]);D.docs=(D.docs||[]).concat(S.docs||[]);D.hist=(D.hist||[]).concat(S.hist||[]);
  if(!D.ad||/^DOSYA-/.test(D.ad))D.ad=mgName(S.ad)||D.ad;if(!D.dob&&S.dob)D.dob=S.dob;
- const CS=CLIN.get(src),CD=clinOf(dst);if(CS){for(const a of CS.adm||[]){if(!CD.adm.some(b=>a.yatis&&b.yatis&&Math.abs(dayDiff(toIso(a.yatis),toIso(b.yatis)))<=1))CD.adm.push({...a})}for(const k of Object.keys(CS))if(!['prot','adm'].includes(k)&&(CD[k]==null||(Array.isArray(CD[k])&&!CD[k].length)))CD[k]=CS[k];admSort(CD)}
+ const CS=CLIN.get(src),CD=clinOf(dst);if(CS){for(const a of CS.adm||[]){const Y=xlYatBul(CD,toIso(a.yatis),toIso(a.cikis),'');if(Y.A&&!Y.u)xlKat(CD,CS,Y.A,a);else{const n={id:a.id};CD.adm.push(n);xlKat(CD,CS,n,a);if(a.src)n.src=a.src;n._af={...a._af};if(a._xt)n._xt=structuredClone(a._xt)}}xlKat(CD,CS,CD,CS);for(const k of Object.keys(CS))if(!['prot','adm','xls','_xk','_xf'].includes(k)&&(CD[k]==null||(Array.isArray(CD[k])&&!CD[k].length)))CD[k]=CS[k];admSort(CD)}
  await storePatient(D);await dbPut('clin',CD);
  await dbDel('pat',src);await dbDel('meta',src);try{await dbDel('clin',src)}catch(e){}META.delete(src);CLIN.delete(src);try{if(STF)delete STF[src]}catch(e){}
  const M=JSON.parse(LS.get('mergeMap')||'{}');M[src]=dst;LS.set('mergeMap',JSON.stringify(M));
@@ -7677,20 +7679,72 @@ function xlPlan(rows){let h=-1;for(let i=0;i<Math.min(rows.length,60)&&h<0;i++){
   if(!a){cols.push({i,head:'',k:'bos'});continue}cols.push({i,head:a,...xlCol(a)})}
  return{h,first:h+1+(sub?1:0),cols}}
 const xlFid=(name,sheet)=>'xl:'+nz(String(name||'').replace(/^.*[\\/]/,''))+'#'+nz(sheet||'');
+// ---------- r108: birden çok Excel'de tekrarlayan veri + aynı hastanın farklı yatışları ----------
+//  • aynı ölçüm (test + gün + saat + değer) kaç Excel'de geçerse geçsin bir kez sayılır; kaynak kayıtlar durur (dosyalardan biri düzeltilirse öteki kaybolmaz)
+//  • satır yalnız ait olduğu yatışa yazılır; hangi yatışa ait olduğu anlaşılamıyorsa tahmin edilmez, hasta düzeyinde saklanır
+//  • dosyalar çelişirse ilk değer durur, farklı olan "başlık · dosya adı" ile yanına yazılır
+// yazım farkı değer farkı değildir: 4.2 = 4,20 = 4.199999999999999 · Sepsis = SEPSİS
+const xlSay=n=>+(+n).toPrecision(10),xlEsit=(a,b)=>{a=String(a);b=String(b);if(a===b)return true;const r=/^-?\d+([.,]\d+)?$/;return r.test(a)&&r.test(b)?xlSay(a.replace(',','.'))===xlSay(b.replace(',','.')):nz(a)===nz(b)};
+function xlTekil(L){if(!L||!L.some(l=>l.xs))return L;const mn=t=>/^\d\d:\d\d/.test(t||'')?+t.slice(0,2)*60+ +t.slice(3,5):null,M=new Map(),gun=new Set(),at=new Set();for(const l of L)if(l.xs&&l.d)gun.add(l.d);
+ const key=l=>(l.c||canonOf(l))+'|'+l.d+'|'+(l.op||'')+xlSay(l.num),ekle=(k,l)=>{const a=M.get(k);if(a)a.push(l);else M.set(k,[l])};
+ for(const l of L)if(!l.xs&&l.num!=null&&gun.has(l.d))ekle(key(l),l);
+ const X=L.filter(l=>l.xs&&l.d&&l.num!=null),sira=l=>l.t?(l.xo!=null?1:0):2;X.sort((a,b)=>sira(a)-sira(b));
+ for(const l of X){const k=key(l),a=M.get(k)||[],t=mn(l.t);if(a.some(q=>(q.t||'')===(l.t||'')||!l.t||(l.xo!=null&&q.xo==null&&t!=null&&mn(q.t)!=null&&Math.abs(mn(q.t)-t)<=60)))at.add(l);else ekle(k,l)}
+ return at.size?L.filter(l=>!at.has(l)):L}
+{const _d=derive;derive=function(P){const r=_d.apply(this,arguments);try{if(P&&P.labs)P.labs=xlTekil(P.labs)}catch(e){}return r};window.derive=derive}
+{const _dm=deriveMeta;deriveMeta=function(P){const M=_dm.apply(this,arguments);try{const L=[];let x=false;for(const e of P.entries||[])if(e.kind==='lab')for(const l of e.labs||[]){L.push(l);if(l.xs)x=true}if(x)M.nLab=xlTekil(L).length}catch(e){}return M};window.deriveMeta=deriveMeta}
+// satırın yatışı → {A: yatış, u: tarihsiz satır (tek yatışa yazıldı), kay: tarihi kayan aynı yatış, yeni: yeni yatış aç, bel: belirsiz}
+function xlYatBul(C,ya,ci,rd){const df=(a,b)=>Math.abs(dayDiff(a,b)),L=C.adm.map(a=>({a,s:toIso(a.yatis)||'',e:toIso(a.cikis)||''})).filter(x=>x.s||x.e);const enYakin=(Q,f)=>Q.sort((x,y)=>f(x)-f(y))[0];
+ if(ya){const B=L.filter(x=>x.s&&df(x.s,ya)<=1&&!(x.s!==ya&&x.e&&ci&&x.e!==ci&&(ya>=x.e||ci<=x.s)));if(B.length)return{A:enYakin(B,x=>df(x.s,ya)).a};
+  const O=ci?L.filter(x=>{if(!x.e)return false;if(!x.s)return df(x.e,ci)<=1;if(x.e===ci)return true;if(!(ya<x.e&&ci>x.s))return false;if(df(x.s,ya)<=3)return true;
+   const ort=dayDiff(ya>x.s?ya:x.s,ci<x.e?ci:x.e),top=dayDiff(ya<x.s?ya:x.s,ci>x.e?ci:x.e);return ort>=top/2}):L.filter(x=>x.s&&x.e&&ya>x.s&&ya<x.e&&df(x.s,ya)<=3);
+  return O.length===1?{A:O[0].a,kay:1}:O.length?{A:null,bel:1}:{A:null,yeni:1}}
+ if(ci){const B=L.filter(x=>x.e&&df(x.e,ci)<=1);if(B.length)return{A:enYakin(B,x=>df(x.e,ci)).a};const Q=L.filter(x=>x.s&&!x.e&&x.s<=ci);if(Q.length===1)return{A:Q[0].a};if(L.length)return{A:null,bel:1}}
+ if(rd&&L.length){let Q=L.filter(x=>x.s&&rd>=x.s&&rd<=(x.e||'9999'));if(!Q.length)Q=L.filter(x=>x.s&&rd===addD(x.s,-1));if(Q.length)return{A:Q.sort((x,y)=>y.s.localeCompare(x.s))[0].a};
+  Q=L.filter(x=>x.e&&rd>x.e&&df(x.e,rd)<=3);return Q.length?{A:enYakin(Q,x=>df(x.e,rd)).a}:{A:null,bel:1}}
+ return C.adm.length===1?{A:C.adm[0],u:1}:{A:null,bel:C.adm.length?1:0}}
+// değerin hangi dosya(lar)dan geldiği: C._xf = dosya kimlikleri, K[anahtar] = sıra numaraları
+const xlNo=(C,fid)=>{const F=C._xf=C._xf||[];let i=F.indexOf(fid);if(i<0)i=F.push(fid)-1;return i};
+const xlSah=(K,k)=>K[k]==null?[]:[].concat(K[k]);
+const xlSahEk=(K,k,n)=>{const a=xlSah(K,k);if(!a.includes(n)){a.push(n);K[k]=a.length>1?a:a[0]}};
+const xlSahSil=(K,k,n)=>{const a=xlSah(K,k).filter(x=>x!==n);if(a.length)K[k]=a.length>1?a:a[0];else delete K[k]};
+// ham hücre: hiçbir farklı değer ezilmez, aynı değer iki kez yazılmaz. yz = bu çalıştırmada yazılan anahtarlar
+function xlHam(t,key,raw,n,et,yz,u){const X=t.xls=t.xls||{},K=t._xk=t._xk||{},w=k=>(t.id||'C')+'|'+k,isle=(k,ch)=>{yz.add(w(k));xlSahEk(K,k,n);if(t.id){if(!u){if(t._xt&&t._xt.x)delete t._xt.x[k]}else if(ch){const q=t._xt=t._xt||{};(q.x=q.x||{})[k]=1}}return ch};
+ for(let i=1;;i++){const k=i===1?key:`${key} · ${et}`+(i>2?` (${i-1})`:''),c=X[k];if(c!=null&&xlEsit(c,raw))return isle(k,false);
+  if(c==null){X[k]=raw;return isle(k,true)}if(yz.has(w(k)))continue;const s=xlSah(K,k);
+  if(s.includes(n)){if(s.length===1){X[k]=raw;return isle(k,true)}xlSahSil(K,k,n);continue}
+  if(!s.length){X[k+' · önceki']=c;X[k]=raw;return isle(k,true)}}}
+// tarihsiz satırdan tek yatışa yazılmış değerler, sonradan başka yatış ortaya çıkarsa hasta düzeyine alınır
+function xlBelirsiz(P,C){if(!C||!C.adm||C.adm.length<2||!C.adm.some(a=>a._xt))return false;const X=C.xls=C.xls||{},K=C._xk=C._xk||{},koy=(k,v,s)=>{let q=k,i=2;while(X[q]!=null&&!xlEsit(X[q],v))q=`${k} (${i++})`;X[q]=v;s.forEach(n=>xlSahEk(K,q,n))};
+ for(const a of C.adm){const t=a._xt;if(!t)continue;for(const k in t.x||{})if(a.xls&&a.xls[k]!=null){koy(k,a.xls[k],xlSah(a._xk||{},k));delete a.xls[k];if(a._xk)delete a._xk[k]}
+  for(const k in t.f||{})if(a[k]&&a._xl&&a._xl[k]){koy(t.f[k],a[k],xlSah(a._xs||{},k));delete a[k];delete a._xl[k];if(a._xs)delete a._xs[k]}delete a._xt}
+ for(const e of P.entries||[])if(e.src==='excel'&&e.labs)e.labs=e.labs.filter(l=>!l.xb);P.entries=(P.entries||[]).filter(e=>!(e.src==='excel'&&e.labs&&!e.labs.length));return true}
+{const _sp=storePatient;storePatient=async function(P){const bak=()=>{try{return xlBelirsiz(P,CLIN.get(P.prot))}catch(e){return false}};let c=bak(),r=await _sp.apply(this,arguments);if(bak()){c=true;r=await _sp.apply(this,arguments)}if(c)await dbPut('clin',clinOf(P.prot));return r};window.storePatient=storePatient}
+// iki yatış / hasta kaydı birleşirken Excel verisi kaybolmasın (dosya numaraları hedefin listesine çevrilir)
+function xlKat(CD,CS,b,a){const cev=v=>xlNo(CD,(CS._xf||[])[v]||'?');if(a!==CS)for(const k of Object.keys(a)){if(k==='id'||k==='xls'||k[0]==='_'||a[k]===''||a[k]==null)continue;if(b[k]==null||b[k]===''){b[k]=a[k];for(const m of ['_af','_xl'])if(a[m]&&a[m][k])(b[m]=b[m]||{})[k]=1;xlSah(a._xs||{},k).forEach(n=>xlSahEk(b._xs=b._xs||{},k,cev(n)))}
+   else if(a._xl&&a._xl[k]&&!xlEsit(a[k],b[k])){const n=xlSah(a._xs||{},k)[0];xlHam(b,XLFN[k]||k,String(a[k]),n!=null?cev(n):xlNo(CD,'?'),'birleşen kayıt',new Set())}}
+ for(const k in a.xls||{}){const s=xlSah(a._xk||{},k).map(cev),n=s.length?s[0]:xlNo(CD,'?'),X=b.xls=b.xls||{};if(X[k]!=null&&!xlEsit(X[k],a.xls[k])&&!xlSah(b._xk||{},k).length)xlSahEk(b._xk=b._xk||{},k,xlNo(CD,'??'));xlHam(b,k,a.xls[k],n,'birleşen kayıt',new Set(xlSah(b._xk||{},k).includes(n)?[(b.id||'C')+'|'+k]:[]))}}
+// aynı adlı Excel farklı klasörlerdeyse ayrı kaynaktır (yol biliniyorsa); yolu bilinmeyen eski kayıt ilk gelen dosyaya bağlanır
+function xlKimlik(P,ad,sayfa,rel){const b=xlFid(ad,sayfa),F=P.files=P.files||[];let r=null;if(rel){r=F.find(x=>x.rel===rel&&(x.fid===b||String(x.fid).startsWith(b+'~')))}
+ if(!r){const e=F.find(x=>x.fid===b);if(!e||!e.rel||!rel){r=e;if(r&&rel)r.rel=rel}else{let h=5381;for(const c of rel)h=(h*33^c.charCodeAt(0))>>>0;const kl=rel.replace(/\\/g,'/').split('/').slice(-2,-1)[0]||'ana klasör';r={fid:b+'~'+h.toString(36),name:b.slice(3)+' ('+kl+')',kl,rel}}
+  if(!r)r={fid:b,name:b.slice(3),...(rel?{rel}:{})};if(!F.includes(r))F.push(Object.assign(r,{size:0,type:'Excel',pages:0,at:Date.now()}))}
+ return r}
 // ---------- ANA İŞLEV ----------
 async function xlAbsorb(files,opt){opt=opt||{};files=[...(files||[])].filter(f=>f&&/\.(xlsx?|xlsm|csv|tsv)$/i.test(f.name||''));if(!files.length)return null;while(XLA.busy)await sleep(300);XLA.busy=true;
- const T={tz:0,dosya:0,sayfa:0,satir:0,es:0,yeni:0,esz:0,lab:0,alan:0,ham:0,yatis:0,kod:0,atla:[],cols:[],hata:[],hasta:new Set()};
+ const T={tz:0,dosya:0,sayfa:0,satir:0,es:0,yeni:0,esz:0,lab:0,alan:0,ham:0,yatis:0,kod:0,tekrar:0,bel:0,cel:0,atla:[],cols:[],hata:[],hasta:new Set()};
  try{let KOD={};try{KOD=((await dbGet('cfg','xlKod'))||{}).v||{}}catch(e){}let kodCh=false;
   const byName=new Map();for(const [k,m] of META){const n=mgName(m.ad);if(!n)continue;const a=byName.get(n);if(a)a.push(k);else byName.set(n,[k])}
-  const PC=new Map();const getP=async prot=>{let o=PC.get(prot);if(o)return o;let P=await dbGet('pat',prot),neu=false;if(!P){P={prot,ad:'',dob:'',files:[],entries:[],docs:[]};neu=true}o={P,neu,ent:new Map(),fids:new Set(),clin:false,T0:{}};PC.set(prot,o);return o};
-  for(const f of files){let SH;try{const real=f.__lazy&&typeof hfsReal==='function'?await hfsReal(f):f;SH=f.__sheets||await xlSheets(await real.arrayBuffer(),f.name)}catch(e){T.hata.push(`${f.name}: ${e.message}`);continue}T.dosya++;
-   const names=SH.map(s=>nz(s.name));const own=names.some(n=>/de[gğ]i[sş]ken s[oö]zl[uü][gğ][uü]|uygunluk ak[ıi][sş][ıi]|kaynak do[gğ]rulama|s[uü]tun a[cç][ıi]klamalar[ıi]|y[oö]ntem/.test(n));
+  const PC=new Map();const getP=async prot=>{let o=PC.get(prot);if(o)return o;let P=await dbGet('pat',prot),neu=false;if(!P){P={prot,ad:'',dob:'',files:[],entries:[],docs:[]};neu=true}o={P,neu,ent:new Map(),fids:new Set(),fk:new Map(),yz:new Set(),clin:false,T0:{}};PC.set(prot,o);return o};
+  const Q=[...files];for(const f of Q){const gec=f.__gec;let SH;try{const real=f.__lazy&&typeof hfsReal==='function'?await hfsReal(f):f;SH=f.__sheets||await xlSheets(await real.arrayBuffer(),f.name)}catch(e){T.hata.push(`${f.name}: ${e.message}`);continue}if(!gec)T.dosya++;const rel=String(f._path||f.webkitRelativePath||'');
+   const names=SH.map(s=>nz(s.name));const own=!gec&&names.some(n=>/de[gğ]i[sş]ken s[oö]zl[uü][gğ][uü]|uygunluk ak[ıi][sş][ıi]|kaynak do[gğ]rulama|s[uü]tun a[cç][ıi]klamalar[ıi]|y[oö]ntem/.test(n));
    // 1) kod listesi (olgu kodu ↔ protokol) varsa öğren
-   for(const S of SH){const pl=xlPlan(S.rows);if(!pl)continue;const ck=pl.cols.find(c=>c.k==='kod'),cp=pl.cols.find(c=>c.k==='prot');if(ck&&cp){for(let i=pl.first;i<S.rows.length;i++){const r=S.rows[i]||[],a=String(r[ck.i]==null?'':r[ck.i]).trim(),b=String(r[cp.i]==null?'':r[cp.i]).trim().replace(/\.0+$/,'');if(a&&b&&KOD[a]!==b){KOD[a]=b;kodCh=true;T.kod++}}S._kod=pl.cols.filter(c=>c.k!=='kod'&&c.k!=='prot'&&c.k!=='bos').length<=2}}
+   if(!gec)for(const S of SH){const pl=xlPlan(S.rows);if(!pl)continue;const ck=pl.cols.find(c=>c.k==='kod'),cp=pl.cols.find(c=>c.k==='prot');if(ck&&cp){for(let i=pl.first;i<S.rows.length;i++){const r=S.rows[i]||[],a=String(r[ck.i]==null?'':r[ck.i]).trim(),b=String(r[cp.i]==null?'':r[cp.i]).trim().replace(/\.0+$/,'');if(a&&b&&KOD[a]!==b){KOD[a]=b;kodCh=true;T.kod++}}S._kod=pl.cols.filter(c=>c.k!=='kod'&&c.k!=='prot'&&c.k!=='bos').length<=2}}
    if(own){T.atla.push(`${f.name}: programın kendi çıktısı (üretilmiş / tamamlanmış değerler içerebilir) — veritabanına geri işlenmedi${T.kod?' (kod listesi öğrenildi)':''}`);continue}
    // 2) veri sayfaları
    for(const S of SH){if(S._kod)continue;const pl=xlPlan(S.rows);if(!pl){if((S.rows||[]).some(r=>(r||[]).filter(x=>String(x==null?'':x).trim()).length>=3))T.atla.push(`${f.name} › ${S.name}: kimlik sütunu (Hasta No / Protokol / Ad Soyad / Olgu kodu) bulunamadı`);continue}
-    T.sayfa++;const fid=xlFid(f.name,S.name),C0=pl.cols,cI=k=>C0.find(c=>c.k===k),cp=cI('prot'),ca=cI('ad'),cs=cI('soyad'),ck=cI('kod'),cd=cI('rdate'),ct=cI('rtime'),cg=cI('rday');const g=(r,c)=>c?String(r[c.i]==null?'':r[c.i]).replace(/\s+/g,' ').trim():'';
+    // r108: yatış tarihi olmayan sayfalar en sona bırakılır → yatışlar önce kurulur, dosya sırası sonucu değiştirmez
+    if(!gec&&!pl.cols.some(c=>c.k==='fld'&&c.f==='yatis')){Q.push({name:f.name,_path:rel,__sheets:[S],__gec:1});continue}
+    T.sayfa++;const kisa=String(f.name).replace(/^.*[\\/]/,''),C0=pl.cols,cI=k=>C0.find(c=>c.k===k),cp=cI('prot'),ca=cI('ad'),cs=cI('soyad'),ck=cI('kod'),cd=cI('rdate'),ct=cI('rtime'),cg=cI('rday');const g=(r,c)=>c?String(r[c.i]==null?'':r[c.i]).replace(/\s+/g,' ').trim():'';
     const fY=C0.find(c=>c.k==='fld'&&c.f==='yatis'),fC=C0.find(c=>c.k==='fld'&&c.f==='cikis'),fD0=C0.find(c=>c.k==='fld'&&c.f==='dob');
     // uzun biçim: aynı hasta birden çok satırda ve satırın kendi tarihi / günü var
     const idOf=r=>g(r,cp)||g(r,ck)||(g(r,ca)+' '+g(r,cs)).trim();const seen=new Map();let rep=0;for(let i=pl.first;i<S.rows.length;i++){const id=idOf(S.rows[i]||[]);if(!id)continue;if(seen.has(id))rep++;else seen.set(id,1)}const long=!!((cd||cg)&&rep>0);if(cg&&!long)cg.k2='raw';
@@ -7698,61 +7752,71 @@ async function xlAbsorb(files,opt){opt=opt||{};files=[...(files||[])].filter(f=>
     for(let i=pl.first;i<S.rows.length;i++){const r=S.rows[i]||[];if(!r.some(x=>String(x==null?'':x).trim()))continue;T.satir++;
      let prot=g(r,cp).replace(/\.0+$/,'').replace(/\s+/g,'');const ad=(g(r,ca)+' '+g(r,cs)).trim();const dob=fD0?isoDate(g(r,fD0)):'';
      if(!prot&&ck&&g(r,ck))prot=KOD[g(r,ck)]||'';
-     if(!prot&&ad){const L=byName.get(mgName(ad))||[];let hit=L;if(L.length>1&&dob)hit=L.filter(k=>{const m=META.get(k);return m&&m.dob===dob});if(hit.length===1)prot=hit[0];else if(!L.length&&!ck){prot=mgName(ad)}}
+     if(!prot&&ad){const L=byName.get(mgName(ad))||[];const dg0=k=>(PC.get(k)&&PC.get(k).P.dob)||(META.get(k)||{}).dob||'';let hit=L;if(L.length>1&&dob)hit=L.filter(k=>dg0(k)===dob);if(hit.length>1){const nu=hit.filter(isNum);if(nu.length===1)hit=nu}
+      const baska=dob&&L.length&&L.every(k=>dg0(k)&&dg0(k)!==dob); // adaş: doğum tarihi farklı → başka hasta
+      if(baska){if(!ck)prot=mgName(ad)+' '+dob}else if(hit.length===1)prot=hit[0];else if(!L.length&&!ck){prot=mgName(ad)}}
      if(!prot||/^(toplam|genel toplam|ortalama)$/i.test(prot)){T.esz++;continue}
-     const o=await getP(prot);const P=o.P;if(!o.cnt){o.cnt=1;if(o.neu)T.yeni++;else T.es++}T.hasta.add(prot);if(ad&&(!P.ad||/^DOSYA-/.test(P.ad)))P.ad=ad;if(dob&&!P.dob)P.dob=dob;
+     const o=await getP(prot);const P=o.P;if(!o.cnt){o.cnt=1;if(o.neu)T.yeni++;else T.es++}T.hasta.add(prot);if(ad&&(!P.ad||/^DOSYA-/.test(P.ad))){P.ad=ad;const q=mgName(ad),a=byName.get(q);if(q){if(!a)byName.set(q,[prot]);else if(!a.includes(prot))a.push(prot)}}if(dob&&!P.dob)P.dob=dob;
      const C=clinOf(prot);const yaD=fY?xlDT(g(r,fY)):{d:'',t:''},ya=yaD.d,ci=fC?isoDate(g(r,fC)):'',rd=cd?xlDT(g(r,cd)):{d:'',t:''};
-     let A=null;if(ya)A=C.adm.find(a=>a.yatis&&Math.abs(dayDiff(toIso(a.yatis),ya))<=1);
-     if(!A&&!ya&&rd.d)A=C.adm.find(a=>{const s=toIso(a.yatis),e=toIso(a.cikis)||'9999';return s&&rd.d>=addD(s,-1)&&rd.d<=e});
-     if(!A&&!ya&&C.adm.length)A=C.adm[C.adm.length-1];
-     if(!A&&ya){A={id:uid(),src:'excel',_af:{}};C.adm.push(A);T.yatis++}
-     const set=(k,v)=>{if(v==null||v==='')return false;if(!A)return false;A._af=A._af||{};if(A[k]&&!A._af[k]&&!(A._xl&&A._xl[k]))return String(A[k])===String(v);if(String(A[k])!==String(v)||A._af[k]){A[k]=String(v);delete A._af[k];o.clin=true}(A._xl=A._xl||{})[k]=1;return true};
-     if(A&&ya)set('yatis',fD(ya));if(A&&ci)set('cikis',fD(ci));
-     const ys=A?toIso(A.yatis):'';const tgt=A||C;let rt=ct?g(r,ct):'';if(/^\d{1,2}[:.]\d{2}/.test(rt))rt=rt.replace('.',':').slice(0,5).padStart(5,'0');else rt=rd.t||'';
-     let rowD=long?(rd.d||''):'';if(long&&!rowD&&cg&&ys){const dn=parseInt(g(r,cg));if(dn>=1&&dn<400)rowD=addD(ys,dn-1)}
-     for(let j=0;j<C0.length;j++){const c=C0[j];const raw=g(r,c);if(c.k==='bos'||raw==='')continue;stat[j].dolu++;const k=c.k2||c.k;
+     let kf=o.fk.get(S);if(!kf){const kr=xlKimlik(P,f.name,S.name,rel);kf={fid:kr.fid,no:xlNo(C,kr.fid),et:kisa+(kr.kl?` (${kr.kl})`:''),ad:kisa+(kr.kl?` (${kr.kl})`:'')};o.fk.set(S,kf)}const fid=kf.fid,fno=kf.no;
+     const Y=xlYatBul(C,ya,ci,rd.d);let A=Y.A;const tsz=!!Y.u;if(Y.bel)T.bel++;
+     if(Y.yeni){A={id:uid(),src:'excel',_af:{}};C.adm.push(A);T.yatis++}
+     const ham=(t,k,v)=>{if(xlHam(t,k,v,fno,kf.et,o.yz,tsz))o.clin=true};
+     // elle girilen değer değişmez; başka dosyadan gelen farklı değer ezilmez (false → ham sütun olarak yanına yazılır)
+     const set=(k,v,h)=>{if(v==null||v==='')return false;if(!A)return false;v=String(v);A._af=A._af||{};const K=A._xs=A._xs||{},wk=A.id+'#'+k,xl=A._xl&&A._xl[k],ayni=xlEsit(A[k]??'',v);
+      if(A[k]&&!A._af[k]&&!xl)return ayni;
+      if(A[k]&&!A._af[k]&&!ayni){const s0=xlSah(K,k);if(o.yz.has(wk)&&!long)return false;if(s0.length&&!(s0.length===1&&s0[0]===fno)){xlSahSil(K,k,fno);T.cel++;return false}
+       if(!s0.length){if(Y.kay&&(k==='yatis'||k==='cikis'))return false;ham(A,(XLFN[k]||k)+' · önceki',String(A[k]))}}
+      const bos=!A[k]||A._af[k];if(!ayni||A._af[k]){A[k]=v;delete A._af[k];o.clin=true}(A._xl=A._xl||{})[k]=1;o.yz.add(wk);xlSahEk(K,k,fno);
+      if(!tsz){if(A._xt&&A._xt.f)delete A._xt.f[k]}else if(bos&&h){const q=A._xt=A._xt||{};(q.f=q.f||{})[k]=h}return true};
+     let yOk=true;if(A&&ya)yOk=set('yatis',fD(ya));if(A&&ci)set('cikis',fD(ci));
+     const ys=A?(Y.kay&&!yOk?ya:toIso(A.yatis)):'';const tgt=A||C;let rt=ct?g(r,ct):'';if(/^\d{1,2}[:.]\d{2}/.test(rt))rt=rt.replace('.',':').slice(0,5).padStart(5,'0');else rt=rd.t||'';
+     // günlük listeler: hasta dosyada bir kez geçse de satırın kendi tarihi varsa zaman belirtmeyen laboratuvar sütunu o güne yazılır
+     let satD=long?(rd.d||''):'';const gunD=!long&&rd.d||'';if(long&&!satD&&cg&&ys){const dn=parseInt(g(r,cg));if(dn>=1&&dn<400)satD=addD(ys,dn-1)}
+     for(let j=0;j<C0.length;j++){const c=C0[j];const raw=g(r,c);if(c.k==='bos'||raw==='')continue;stat[j].dolu++;const k=c.k2||c.k,rowD=satD||(k==='lab'&&!c.agg&&c.off==null&&c.day==null&&!c.end?gunD:'');
       if(k==='prot'||k==='ad'||k==='soyad'||k==='kod'||k==='tc'||k==='rdate'||k==='rtime'||k==='rday'){stat[j].islenen++;continue}
       if(k==='fld'){const f=c.f;let ok=false;
-       if(f==='yatis'||f==='cikis'||f==='dob')ok=true;
+       if(f==='yatis'||f==='cikis'){const v=f==='yatis'?ya:ci;ok=!v||!!(A&&toIso(A[f])===v)}else if(f==='dob')ok=true;
        else if(f==='cins'){const v=cinsOf(raw);if(v){if(!C.cins){C.cins=v;o.clin=true}ok=true}}
-       else if(f==='salon'){const sm=/salon\s*(\d+|d)/i.exec(raw);ok=set('salon',sm?sm[1].toUpperCase():(raw.length<=4?raw.toUpperCase():''))}
-       else if(f==='durum'){const z=nz(raw);const v=/\bex|eks|[oö]l[uü]m|vefat|[oö]ld[uü]|mortal|^1$|^evet$|^var$/.test(z)?'Ex':/taburcu|ya[sş][ıi]yor|sa[gğ]|servis|sevk|devir|^0$|^hay[ıi]r$|^yok$/.test(z)?'Yaşıyor':'';ok=set('durum',v)}
-       else if(f==='yas'){const m=/^\d{1,3}/.exec(raw);ok=set('yas',m?m[0]:'')}
-       else if(c.ty==='n'){const x=xlNum(raw);ok=set(f,x?String(x.num).replace('.',','):raw)}
-       else{ok=set(f,raw);if(f==='tn_ana'&&A&&/hasta tan/.test(nz(c.head)))A.hbys_tani=raw}
-       if(ok){stat[j].islenen++;if(f!=='yatis'&&f!=='cikis'&&f!=='dob')T.alan++;continue}}
-      const rawKey=rowD?`${c.head} [${fD(rowD)}${rt?' '+rt:''}]`:c.head;
+       else if(f==='salon'){const sm=/salon\s*(\d+|d)/i.exec(raw);ok=set('salon',sm?sm[1].toUpperCase():(raw.length<=4?raw.toUpperCase():''),c.head)}
+       else if(f==='durum'){const z=nz(raw);const v=/\bex|eks|[oö]l[uü]m|vefat|[oö]ld[uü]|mortal|^1$|^evet$|^var$/.test(z)?'Ex':/taburcu|ya[sş][ıi]yor|sa[gğ]|servis|sevk|devir|^0$|^hay[ıi]r$|^yok$/.test(z)?'Yaşıyor':'';ok=set('durum',v,c.head)}
+       else if(f==='yas'){const m=/^\d{1,3}/.exec(raw);ok=set('yas',m?m[0]:'',c.head)}
+       else if(c.ty==='n'){const x=xlNum(raw);ok=set(f,x?String(x.num).replace('.',','):raw,c.head)}
+       else{ok=set(f,raw,c.head);if(ok&&f==='tn_ana'&&A&&/hasta tan/.test(nz(c.head)))A.hbys_tani=raw}
+       if(ok){stat[j].islenen++;if(f!=='yatis'&&f!=='cikis'&&f!=='dob'){T.alan++;if(rowD)ham(tgt,`${c.head} [${fD(rowD)}${rt?' '+rt:''}]`,raw)}continue}}
+      const rawKey=rowD?`${c.head} [${fD(rowD)}${rt?' '+rt:''}]`:long&&cg&&g(r,cg)?`${c.head} [${g(r,cg)}. gün]`:c.head;
       if(k==='lab'){const x=xlNum(raw);if(x&&!c.agg){let d='',t='';
         let anch=null;if(rowD){d=rowD;t=rt}
         else if(c.end){d=A?toIso(A.cikis):''}
         else if(c.day!=null){if(ys)d=addD(ys,Math.max(0,c.day-1))}
         else if(ys){const off=c.off||0;let T0=o.T0[ys];if(T0==null){try{const q={labs:[]};for(const e of P.entries||[])if(e.kind==='lab'&&!String(e.fid||'').startsWith('xl:'))for(const l of e.labs||[])q.labs.push(l);T0=impT0(q,{ys},{yatis:yaD.t?ya+' '+yaD.t:''});o.T0r=o.T0r||{};o.T0r[ys]=q.labs.some(l=>l.d===ys&&/^\d\d:\d\d/.test(l.t||''))}catch(e){T0=Date.parse(ys+'T12:00')}o.T0[ys]=T0}
          const ts=T0+off*36e5+((o.T0r||{})[ys]?60e3:0),D=new Date(ts),p2=n=>String(n).padStart(2,'0');d=D.getFullYear()+'-'+p2(D.getMonth()+1)+'-'+p2(D.getDate());t=p2(D.getHours())+':'+p2(D.getMinutes());anch=off}
-        if(d){const key=fid+'|'+d+'|'+t+(anch!=null?'|T'+anch:'');let en=o.ent.get(key);if(!en){en={kind:'lab',date:d,time:t,title:`Excel: ${String(f.name).replace(/^.*[\\/]/,'')} › ${S.name}`,text:'',lines:[],labs:[],fid,src:'excel'};o.ent.set(key,en)}
-         const ex=en.labs.find(l=>l.xc===c.c);const lab={d,t,p:'Excel',n:CMAP[c.c][1],v:raw,u:'',num:x.num,op:x.op,xc:c.c,xs:1};if(anch!=null){lab.xo=anch;lab.xy=ys}if(ex)Object.assign(ex,lab);else en.labs.push(lab);o.fids.add(fid);stat[j].islenen++;T.lab++;
+        if(d){const key=fid+'|'+d+'|'+t+(anch!=null?'|T'+anch:'');let en=o.ent.get(key);if(!en){en={kind:'lab',date:d,time:t,title:`Excel: ${kf.ad} › ${S.name}`,text:'',lines:[],labs:[],fid,src:'excel'};o.ent.set(key,en)}
+         const ex=en.labs.find(l=>l.xc===c.c&&xlSay(l.num)===xlSay(x.num)&&l.op===x.op);const lab={d,t,p:'Excel',n:CMAP[c.c][1],v:raw,u:'',num:x.num,op:x.op,xc:c.c,xs:1};if(anch!=null){lab.xo=anch;lab.xy=ys}if(tsz&&!rowD)lab.xb=1;if(ex)Object.assign(ex,lab);else en.labs.push(lab);o.fids.add(fid);stat[j].islenen++;T.lab++;
          // ham değer de saklanır (başlığıyla)
-         const X0=(tgt.xls=tgt.xls||{});if(X0[rawKey]!==raw){X0[rawKey]=raw;o.clin=true}continue}else T.tz++}}
+         ham(tgt,rawKey,raw);continue}else T.tz++}}
       // tanınmayan / özet sütun: başlığıyla sakla
-      const X=(tgt.xls=tgt.xls||{});if(X[rawKey]!==raw){X[rawKey]=raw;o.clin=true}stat[j].islenen++;T.ham++}
+      ham(tgt,rawKey,raw);stat[j].islenen++;T.ham++}
      o.fidsAll=(o.fidsAll||new Set()).add(fid)}
-    C0.forEach((c,j)=>{if(c.k==='bos')return;const k=c.k2||c.k;T.cols.push([String(f.name).replace(/^.*[\\/]/,''),S.name,c.head,k==='prot'?'kimlik: hasta / protokol no':k==='ad'||k==='soyad'?'kimlik: ad soyad':k==='kod'?'kimlik: olgu kodu':k==='tc'?'kimlik: TC (saklanmaz)':k==='rdate'?'satır tarihi':k==='rtime'?'satır saati':k==='rday'?'yatış günü':k==='fld'?'klinik alan → '+(XLFN[c.f]||c.f):k==='lab'?(c.agg?`ham sütun (özet: ${CMAP[c.c][1]} ${c.agg})`:`laboratuvar → ${CMAP[c.c][1]} · ${long?'satır tarihi':c.end?'çıkış':c.day!=null?c.day+'. gün':'yatış'+(c.off?' + '+c.off+' sa':' anı (T0)')}`):'ham sütun (başlığıyla saklandı)',stat[j].dolu,stat[j].islenen])})}
+    C0.forEach((c,j)=>{if(c.k==='bos')return;const k=c.k2||c.k;T.cols.push([kisa,S.name,c.head,k==='prot'?'kimlik: hasta / protokol no':k==='ad'||k==='soyad'?'kimlik: ad soyad':k==='kod'?'kimlik: olgu kodu':k==='tc'?'kimlik: TC (saklanmaz)':k==='rdate'?'satır tarihi':k==='rtime'?'satır saati':k==='rday'?'yatış günü':k==='fld'?'klinik alan → '+(XLFN[c.f]||c.f):k==='lab'?(c.agg?`ham sütun (özet: ${CMAP[c.c][1]} ${c.agg})`:`laboratuvar → ${CMAP[c.c][1]} · ${long?'satır tarihi':c.end?'çıkış':c.day!=null?c.day+'. gün':cd&&c.off==null?'satır tarihi (yoksa yatış)':'yatış'+(c.off?' + '+c.off+' sa':' anı (T0)')}`):'ham sütun (başlığıyla saklandı)',stat[j].dolu,stat[j].islenen])})}
    await sleep(0)}
   // 3) veritabanına yaz
   if(kodCh)await setCfg('xlKod',KOD);let i=0;
   for(const [prot,o] of PC){if(!o.cnt)continue;const P=o.P;const repl=o.fidsAll||new Set();const had=(P.entries||[]).length;
    P.entries=(P.entries||[]).filter(e=>!(e.src==='excel'&&repl.has(e.fid)));for(const en of o.ent.values())if(en.labs.length)P.entries.push(en);
-   P.files=P.files||[];for(const fid of repl){const nm=fid.slice(3);const ix=P.files.findIndex(x=>x.fid===fid);const rec={fid,name:nm,size:0,type:'Excel',pages:0,at:Date.now()};if(ix>=0)P.files[ix]=rec;else P.files.push(rec)}
+   P.files=P.files||[];for(const x of P.files)if(repl.has(x.fid))x.at=Date.now();
+   {let n=0;const L=[];for(const e of P.entries)if(e.kind==='lab')for(const l of e.labs||[]){n++;L.push(l)}T.tekrar+=n-xlTekil(L).length}
    await storePatient(P);if(o.clin||o.neu){const C=clinOf(prot);try{admSort(C)}catch(e){}await dbPut('clin',C)}
    if(++i%20===0)await sleep(0)}
   XLA.last=T;try{if(T.hasta.size&&typeof bgMark==='function')bgMark()}catch(e){}try{navRefresh();renderStat();if(CUR&&T.hasta.has(CUR))await select(CUR,false)}catch(e){}
-  try{dg('işlem',`📊 Excel özümsendi: ${T.dosya} dosya · ${T.sayfa} sayfa · ${T.satir} satır → ${T.hasta.size} hasta (${T.yeni} yeni) · ${T.lab} laboratuvar değeri · ${T.alan} klinik alan · ${T.ham} diğer hücre${T.esz?` · eşleşmeyen ${T.esz} satır`:''}`)}catch(e){}
+  try{dg('işlem',`📊 Excel özümsendi: ${T.dosya} dosya · ${T.sayfa} sayfa · ${T.satir} satır → ${T.hasta.size} hasta (${T.yeni} yeni) · ${T.lab} laboratuvar değeri · ${T.alan} klinik alan · ${T.ham} diğer hücre${T.tekrar?` · tekrarlayan ${T.tekrar} ölçüm bir kez sayıldı`:''}${T.bel?` · yatışı belirsiz ${T.bel} satır hasta düzeyinde`:''}${T.cel?` · çelişen ${T.cel} alan ayrıca saklandı`:''}${T.esz?` · eşleşmeyen ${T.esz} satır`:''}`)}catch(e){}
   if(!opt.quiet)xlReport(T);else if(T.hasta.size)toast(`📊 Excel: ${T.hasta.size} hastanın verisi veritabanına işlendi (${T.lab} lab · ${T.alan} klinik alan · ${T.ham} diğer hücre)`);
   return T}
  catch(e){console.warn('excel özümseme',e);T.hata.push(e.message);if(!opt.quiet)alert('Excel işlenemedi: '+e.message);return T}finally{XLA.busy=false}}
 function xlReport(T){const d=document.createElement('div');d.className='pinov';d.style.zIndex=3600;const li=(a,b)=>`<tr><td>${a}</td><td style="text-align:right"><b>${b}</b></td></tr>`;
  const lab=T.cols.filter(c=>/^laboratuvar/.test(c[3])).length,fl=T.cols.filter(c=>/^klinik alan/.test(c[3])).length,hm=T.cols.filter(c=>/^ham sütun/.test(c[3])).length;
  d.innerHTML=`<div class="pinbox" style="max-width:860px;width:94vw;text-align:left;max-height:92vh;overflow:auto"><h3>📊 Excel verisi veritabanına işlendi</h3>
-  <table class="t" style="font-size:13px;margin-bottom:8px">${li('Okunan dosya / sayfa',`${T.dosya} / ${T.sayfa}`)}${li('Veri satırı',gN(T.satir))}${li('Verisi işlenen hasta',`${gN(T.hasta.size)} (arşivde olan ${gN(T.es)} · yeni açılan ${gN(T.yeni)})`)}${li('Laboratuvar değeri (zaman noktasıyla)',gN(T.lab))}${li('Klinik alan (yatış, skor, tanı, vital…)',gN(T.alan))}${li('Diğer hücre (başlığıyla saklandı)',gN(T.ham))}${T.tz?li('<span style="color:#b45309">Yatış tarihi bilinmediği için zaman noktasına yerleştirilemeyen laboratuvar hücresi (başlığıyla saklandı; satıra “Yatış Tarihi” eklenirse laboratuvar kaydına dönüşür)</span>',gN(T.tz)):''}${T.yatis?li('Yeni açılan yatış',gN(T.yatis)):''}${T.kod?li('Öğrenilen olgu kodu ↔ protokol eşleşmesi',gN(T.kod)):''}${T.esz?li('<span style="color:#b91c1c">Hastayla eşleşmeyen satır (kimlik yok / belirsiz)</span>',gN(T.esz)):''}</table>
+  <table class="t" style="font-size:13px;margin-bottom:8px">${li('Okunan dosya / sayfa',`${T.dosya} / ${T.sayfa}`)}${li('Veri satırı',gN(T.satir))}${li('Verisi işlenen hasta',`${gN(T.hasta.size)} (arşivde olan ${gN(T.es)} · yeni açılan ${gN(T.yeni)})`)}${li('Laboratuvar değeri (zaman noktasıyla)',gN(T.lab))}${li('Klinik alan (yatış, skor, tanı, vital…)',gN(T.alan))}${li('Diğer hücre (başlığıyla saklandı)',gN(T.ham))}${T.tz?li('<span style="color:#b45309">Yatış tarihi bilinmediği için zaman noktasına yerleştirilemeyen laboratuvar hücresi (başlığıyla saklandı; satıra “Yatış Tarihi” eklenirse laboratuvar kaydına dönüşür)</span>',gN(T.tz)):''}${T.yatis?li('Yeni açılan yatış',gN(T.yatis)):''}${T.tekrar?li('Başka dosyada / belgede de bulunan aynı ölçüm (bir kez sayılır)',gN(T.tekrar)):''}${T.cel?li('<span style="color:#b45309">Dosyalar arasında çelişen klinik alan (ilk değer durur, farklı olan dosya adıyla saklandı)</span>',gN(T.cel)):''}${T.bel?li('<span style="color:#b45309">Hangi yatışa ait olduğu anlaşılamayan satır (tahmin edilmedi, hasta düzeyinde saklandı)</span>',gN(T.bel)):''}${T.kod?li('Öğrenilen olgu kodu ↔ protokol eşleşmesi',gN(T.kod)):''}${T.esz?li('<span style="color:#b91c1c">Hastayla eşleşmeyen satır (kimlik yok / belirsiz)</span>',gN(T.esz)):''}</table>
   <div class="sm muted">Sütunların yorumu: <b>${lab}</b> laboratuvar · <b>${fl}</b> klinik alan · <b>${hm}</b> ham sütun. Laboratuvar değerleri çalışmalarda “ölçülmüş değer” olarak kullanılır (aynı zaman noktasında belgeden okunmuş bir ölçüm varsa o önceliklidir, Excel değeri eksik olanı tamamlar); ham sütunlar hastanın Özet sekmesinde ve “Özümsenen Excel verisi” dökümünde durur.</div>
   ${T.atla.length?`<div class="sm" style="margin-top:8px;color:#b45309">${T.atla.map(esc).join('<br>')}</div>`:''}${T.hata.length?`<div class="sm" style="margin-top:8px;color:#b91c1c">${T.hata.map(esc).join('<br>')}</div>`:''}
   <div class="scr" style="max-height:34vh;overflow:auto;margin-top:8px"><table class="t" style="font-size:12px"><tr><th>Sayfa</th><th>Sütun</th><th>Nasıl işlendi</th><th>Dolu</th><th>İşlenen</th></tr>${T.cols.slice(0,400).map(c=>`<tr><td>${esc(c[1])}</td><td>${esc(c[2])}</td><td>${esc(c[3])}</td><td style="text-align:right">${c[4]}</td><td style="text-align:right">${c[5]}</td></tr>`).join('')}</table></div>
