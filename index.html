@@ -37,6 +37,11 @@ window.setInterval=function(fn,ms,...a){if(typeof fn!=='function')return SI(fn,m
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HERKÜL — v16</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M27.2 11.1L28.0 1.8L36.0 1.8L36.8 11.1A21.5 21.5 0 0 1 43.4 13.8L43.4 13.8L50.6 7.8L56.2 13.4L50.2 20.6A21.5 21.5 0 0 1 52.9 27.2L52.9 27.2L62.2 28.0L62.2 36.0L52.9 36.8A21.5 21.5 0 0 1 50.2 43.4L50.2 43.4L56.2 50.6L50.6 56.2L43.4 50.2A21.5 21.5 0 0 1 36.8 52.9L36.8 52.9L36.0 62.2L28.0 62.2L27.2 52.9A21.5 21.5 0 0 1 20.6 50.2L20.6 50.2L13.4 56.2L7.8 50.6L13.8 43.4A21.5 21.5 0 0 1 11.1 36.8L11.1 36.8L1.8 36.0L1.8 28.0L11.1 27.2A21.5 21.5 0 0 1 13.8 20.6L13.8 20.6L7.8 13.4L13.4 7.8L20.6 13.8A21.5 21.5 0 0 1 27.2 11.1ZM23 32a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z' fill='%23fbbf24' stroke='%2392400e' stroke-width='1.5' stroke-linejoin='round' fill-rule='evenodd'/%3E%3Ccircle cx='32' cy='32' r='15' fill='none' stroke='%2392400e' stroke-opacity='.45' stroke-width='2'/%3E%3C/svg%3E">
+<style>/* r107: dönen dişli amblemi */
+.amb{display:inline-block;width:1.6em;height:1.6em;margin-right:.3em;vertical-align:middle;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M27.2 11.1L28.0 1.8L36.0 1.8L36.8 11.1A21.5 21.5 0 0 1 43.4 13.8L43.4 13.8L50.6 7.8L56.2 13.4L50.2 20.6A21.5 21.5 0 0 1 52.9 27.2L52.9 27.2L62.2 28.0L62.2 36.0L52.9 36.8A21.5 21.5 0 0 1 50.2 43.4L50.2 43.4L56.2 50.6L50.6 56.2L43.4 50.2A21.5 21.5 0 0 1 36.8 52.9L36.8 52.9L36.0 62.2L28.0 62.2L27.2 52.9A21.5 21.5 0 0 1 20.6 50.2L20.6 50.2L13.4 56.2L7.8 50.6L13.8 43.4A21.5 21.5 0 0 1 11.1 36.8L11.1 36.8L1.8 36.0L1.8 28.0L11.1 27.2A21.5 21.5 0 0 1 13.8 20.6L13.8 20.6L7.8 13.4L13.4 7.8L20.6 13.8A21.5 21.5 0 0 1 27.2 11.1ZM23 32a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z' fill='%23fbbf24' stroke='%2392400e' stroke-width='1.5' stroke-linejoin='round' fill-rule='evenodd'/%3E%3Ccircle cx='32' cy='32' r='15' fill='none' stroke='%2392400e' stroke-opacity='.45' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat;animation:ambdon 6s linear infinite}
+@keyframes ambdon{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.amb{animation:none}}</style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{--bg:#eef2f7;--card:#fff;--bd:#d0d9e4;--tx:#0f172a;--mut:#64748b;--pri:#0e7490;--pri2:#0b4f63;--in:#f8fafc;--hi:#fee2e2;--hit:#b91c1c;--lo:#dbeafe;--lot:#1d4ed8;--ok:#16a34a;--wa:#d97706;--hov:#f1f5f9}
@@ -376,7 +381,7 @@ window.YBNOBET={get kim(){return N.kim},get id(){return N.id},yenile:(neden,elle
 <body>
 <div id="err"></div>
 <div id="top">
- <h1>🏥 HERKÜL<small>v3 · e-Dosya PDF işleme</small></h1>
+ <h1><span class="amb" aria-hidden="true"></span>HERKÜL<small>v3 · e-Dosya PDF işleme</small></h1>
  <div id="nav">
   <button data-v="hasta" class="on">👤 Hasta Dosyası</button>
   <button data-v="liste">📋 Hasta Listesi</button>
@@ -1932,7 +1937,7 @@ function stVeri(b){b.innerHTML=`<div class="card"><h3>Analiz veri seti — ${STA
 // tarih tarih öykü/FM analizi, sürüm etiketi, içe aktar düzeltmesi
 // =====================================================================
 const APP_NAME='HERKÜL',APP_VER='v16';
-(()=>{const h=$('#top h1');if(h)h.innerHTML=`🏥 ${APP_NAME} <b style="background:rgba(255,255,255,.22);border-radius:6px;padding:1px 7px;margin-left:4px">${APP_VER}</b>`;document.title=`${APP_NAME} ${APP_VER}`;
+(()=>{const h=$('#top h1');if(h)h.innerHTML=`<span class="amb" aria-hidden="true"></span>${APP_NAME} <b style="background:rgba(255,255,255,.22);border-radius:6px;padding:1px 7px;margin-left:4px">${APP_VER}</b>`;document.title=`${APP_NAME} ${APP_VER}`;
  // içe aktar sayfası veritabanını beklemeden çizilsin
  try{if(!$('#v_ice').innerHTML.trim())renderIce()}catch(e){}})();
 const _sa=window.setAnon;window.setAnon=function(v){_sa(v);document.title=`${APP_NAME} ${APP_VER}`+(ANON?' (anonim)':'')};
