@@ -4202,6 +4202,41 @@ function stDetail(v,s){const r=stEval(s);const idx=STUDIES.indexOf(s)+1;const T=
 // kayıtlı mikrobiyoloji sonucu varsa (veri değişmiş olsa bile) yeniden derlemeden gösterilir — "Yeniden derle" ya da analiz güncellemesi yeniler
 
 </script>
+<script data-ybs="r109">
+// =====================================================================
+// r109 — ⏱ YBSURE: süresi yetmeyen dosyaya bir sonraki sefer İKİ KAT süre (kişinin 22.12 isteği)
+//  HERKÜL ve Ön İşleyici'de BİREBİR AYNI blok (değişirse iki dosyada birlikte değişmeli; ayrı olan yalnız kayıt anahtarı LS yb_sure_<ana|on>).
+//  • süresi dolan dosyanın verilen süresi (dosya adı|boyut|tarih ile) saklanır; sonraki deneme = önceki süre × 2, en çok UST (60 dk).
+//  • 60 dk verildiği hâlde bitmeyen dosya "okunamadı" olur; elle "yeniden dene" yine 60 dk verir. Okunan dosyanın kaydı silinir.
+//  • eski sürümde "zaman aşımı (N sn)" ile okunamadı denmiş dosyalar N sn'den devralınır ve yeniden sıraya girer.
+//  • suruyor(): süresi henüz dolmamış okuma varken bekçiler "ilerleme yok" deyip motorları / sayfayı yenilemez.
+// =====================================================================
+window.YBSURE=(()=>{
+ const kim=((document.querySelector('script[data-kim]')||{}).dataset||{}).kim||'on',LSK='yb_sure_'+kim,UST=60*60e3,EN_COK=4000;
+ let M=null;const AK=new Map();let no=0;
+ const yukle=()=>{if(M)return M;try{M=JSON.parse(localStorage.getItem(LSK)||'{}')||{}}catch(e){M={}}return M};
+ const yaz=()=>{try{const K=Object.keys(M);if(K.length>EN_COK)K.sort((a,b)=>(M[a].at||0)-(M[b].at||0)).slice(0,K.length-EN_COK).forEach(k=>delete M[k]);localStorage.setItem(LSK,JSON.stringify(M))}catch(e){}};
+ const an=f=>typeof f==='string'?f:(f.name||'')+'|'+f.size+'|'+(f.lastModified||0);
+ const yolAn=(yol,s)=>String(yol).split('/').pop()+'|'+s;
+ const onceki=f=>{const o=yukle()[an(f)];return o?+o.ms||0:0};
+ const sure=(f,taban)=>{const o=onceki(f);return o?Math.min(UST,o*2):taban};
+ // başka sekme de yazmış olabilir → yazmadan önce tazelenir
+ const taze=()=>{M=null;return yukle()};addEventListener('storage',e=>{if(!e.key||e.key===LSK)M=null});
+ const doldu=(f,ms)=>{const k=an(f);taze()[k]={ms:Math.min(UST,Math.max(Math.round(ms),onceki(k))),at:Date.now()};yaz()};
+ const bitti=f=>{const k=an(f);if(yukle()[k]){delete taze()[k];yaz()}};
+ const tukendi=f=>onceki(f)>=UST;
+ const asim=why=>{const m=/zaman aşımı \((\d+) sn\)/.exec(why||'');return m?+m[1]*1000:0};
+ // süre yetmediği için atlanan dosya yeniden denenebilir mi? (eski kayıttaki süre gerekirse devralınır)
+ const denenir=(yol,s,why)=>{const ms=asim(why);if(!ms)return false;const k=yolAn(yol,s);if(!onceki(k))doldu(k,ms);return !tukendi(k)};
+ // takılanlar listesi yüklenince: süre yetmediği için "okunamadı" denmiş olanlar yeniden sıraya alınır
+ const devral=SK=>{let n=0;for(const [yol,o] of Object.entries(SK||{}))if(o&&denenir(yol,o.s,o.why)&&o.final){o.final=false;n++}return n};
+ const basla=(f,ms)=>{const id=++no;AK.set(id,{k:an(f),t0:Date.now(),ms});return id};
+ const son=id=>AK.delete(id);
+ const suruyor=()=>{const t=Date.now();for(const a of AK.values())if(t<a.t0+a.ms+30e3)return true;return false};
+ const metin=ms=>ms>=60e3?(Math.round(ms/6e3)/10).toLocaleString('tr-TR')+' dk':Math.round(ms/1000)+' sn';
+ const sonraki=(yol,s)=>{const o=onceki(yolAn(yol,s));return o?metin(Math.min(UST,o*2)):''};
+ return{UST,sure,onceki,doldu,bitti,tukendi,asim,denenir,devral,basla,son,suruyor,sonraki,metin,aktif:()=>[...AK.values()]}})();
+</script>
 <script>
 // =====================================================================
 // SÜRÜM 14 — PDF havuzu: çok motorlu (eş zamanlı) tarama · takılan dosyayı atla, sonda yeniden dene · Çalıştır / Durdur · kaldığı yerden devam
@@ -4219,12 +4254,13 @@ tessIdle=function(){clearTimeout(_twIdle);_twIdle=setTimeout(async()=>{if(TWS.so
 // --- önceden okunmuş PDF'ler: paralel motorlar okur, kayıt sırayla yapılır ---
 const PREREAD=new Map();
 {const _rp14=readPdf;readPdf=async function(file){if(PREREAD.has(file)){const p=PREREAD.get(file);PREREAD.delete(file);return p}return _rp14(file)};window._rawReadPdf=_rp14}
-function readTimed(f,tmo){PDFABORT.delete(f);return new Promise(res=>{let done=false;const t=0;sleep(tmo).then(()=>{if(done)return;done=true;PDFABORT.add(f);const tk=PDFTASKS.get(f);try{tk&&tk.destroy()}catch(e){}pdfWKill(f);res({ok:false,why:`zaman aşımı (${Math.round(tmo/1000)} sn)`});setTimeout(()=>PDFABORT.delete(f),120000)});
- window._rawReadPdf(f).then(pages=>{if(done)return;done=true;clearTimeout(t);res({ok:true,pages})},e=>{if(done)return;done=true;clearTimeout(t);res({ok:false,why:'okunamadı: '+(e&&e.message||e)})})})}
-let tmoOf=(f,pass)=>Math.min(pass===2?15*60e3:4*60e3,(45e3+15e3*f.size/1048576)*(pass===2?4:1));
+function readTimed(f,tmo){PDFABORT.delete(f);const sid=YBSURE.basla(f,tmo);return new Promise(res=>{let done=false;const t=0;sleep(tmo).then(()=>{if(done)return;done=true;YBSURE.son(sid);YBSURE.doldu(f,tmo);PDFABORT.add(f);const tk=PDFTASKS.get(f);try{tk&&tk.destroy()}catch(e){}pdfWKill(f);res({ok:false,to:1,why:`zaman aşımı (${Math.round(tmo/1000)} sn)`});setTimeout(()=>PDFABORT.delete(f),120000)});
+ window._rawReadPdf(f).then(pages=>{if(done)return;done=true;clearTimeout(t);YBSURE.son(sid);YBSURE.bitti(f);res({ok:true,pages})},e=>{if(done)return;done=true;clearTimeout(t);YBSURE.son(sid);res({ok:false,kes:PDFABORT.has(f)?1:0,why:'okunamadı: '+(e&&e.message||e)})})})}
+// r109: süresi yetmemiş dosyaya önceki sürenin 2 katı (YBSURE); ilk denemede boyuta göre 45 sn – 4 dk
+let tmoOf=(f,pass)=>YBSURE.sure(f,Math.min(pass===2?15*60e3:4*60e3,(45e3+15e3*f.size/1048576)*(pass===2?4:1)));
 // --- havuz taraması ---
 POOL.prog=null;POOL.stop=false;POOL.skip={};
-async function poolSkipLoad(){try{const r=await dbGet('cfg','poolSkip');POOL.skip=(r&&r.v)||{}}catch(x){POOL.skip={}}}
+async function poolSkipLoad(){try{const r=await dbGet('cfg','poolSkip');POOL.skip=(r&&r.v)||{};YBSURE.devral(POOL.skip)}catch(x){POOL.skip={}}}
 poolScan=async function(manual,opts={}){if(POOL.scanning||!POOL.h)return;let perm='granted';try{perm=await POOL.h.queryPermission({mode:'read'});if(perm!=='granted'&&manual)perm=await POOL.h.requestPermission({mode:'read'})}catch(x){}
  if(perm!=='granted'){POOL.need=true;POOL.msg='Tarayıcı, sayfa yeniden açıldığında klasör izni ister: "Havuz erişimini yenile"ye basın (Chrome\'da "Her ziyarette izin ver" seçilirse bir daha sorulmaz).';return bgBar()}
  POOL.need=false;POOL.scanning=true;POOL.stop=false;const fast=!!manual;if(fast)BOOST=true;else THR++;const K=fast?poolK():Math.max(1,Math.floor(poolK()/2));POOL.k=K;bgBar();const tick=setInterval(bgBar,2000);
@@ -4242,7 +4278,7 @@ poolScan=async function(manual,opts={}){if(POOL.scanning||!POOL.h)return;let per
     if(x.ybm){YBM.set(x.f,{list:x.ybm,base:x.path});r={ok:true,pages:[]}}else if(x.ybj){r=await ybjRead(x.ybj);if(!r.ok&&/\.(pdf|txt)$/i.test(x.path))r=await readTimed(x.f,tmoOf(x.f,pass))}else if(/\.(pdf|txt)$/i.test(x.path))r=await readTimed(x.f,tmoOf(x.f,pass));else r={ok:true,img:1};POOL.prog.cur.delete(x.path);
     await mutex(async()=>{POOL.prog.i++;if(r.ok){while(BUSY)await sleep(300);if(!r.img)PREREAD.set(x.f,Promise.resolve(r.pages));let ir=null;try{try{Object.defineProperty(x.f,'webkitRelativePath',{value:x.path,configurable:true})}catch(_){}ir=await window.importFiles([x.f],{quiet:true,force:true,pool:true})}catch(e){ir={er:1,why:e.message}}PREREAD.delete(x.f);
       if(ir&&ir.er&&!ir.ok){r={ok:false,why:'kayıt hatası'+(ir.why?': '+ir.why:'')}}}
-     if(r.ok){sig[x.path]=x.s;try{if(pass===1)localStorage.setItem('ybo_poolPos',x.path)}catch(_){}if(SK[x.path]){delete SK[x.path];fixN++}okN++}else{const o=SK[x.path];const tries=(o&&o.s===x.s?o.tries||0:0)+1;SK[x.path]={s:x.s,why:r.why,at:Date.now(),tries,final:pass===2};if(pass===1)skN++}
+     if(r.ok){sig[x.path]=x.s;try{if(pass===1)localStorage.setItem('ybo_poolPos',x.path)}catch(_){}if(SK[x.path]){delete SK[x.path];fixN++}okN++}else{const o=SK[x.path];const tries=(o&&o.s===x.s?o.tries||0:0)+1;SK[x.path]={s:x.s,why:r.why,at:Date.now(),tries,final:pass===2&&!(r.to&&!YBSURE.tukendi(x.f))&&!(r.kes&&tries<8)};if(pass===1)skN++}
      await saveState()})};
    while((idx<list.length&&!POOL.stop)||running.size){while(running.size<(memHigh()?1:(pass===2?Math.max(1,Math.ceil(K/2)):K))&&idx<list.length&&!POOL.stop){const x=list[idx++];const pr=one(x).finally(()=>running.delete(pr));running.add(pr)}if(running.size)await Promise.race(running);else break}
    await lock;await saveState(true)};
@@ -4252,7 +4288,7 @@ poolScan=async function(manual,opts={}){if(POOL.scanning||!POOL.h)return;let per
   if(again.length&&!POOL.stop){BOOST=true;await runPass(again,2);if(!fast)BOOST=false}
   if(okN){bgMark();navRefresh();renderStat();toast(`📁 PDF havuzu: ${okN} dosya işlendi${fixN?` (${fixN} takılan dosya ikinci denemede okundu)`:''}${Object.values(SK).filter(o=>o.final).length?' · '+Object.values(SK).filter(o=>o.final).length+' dosya okunamadı':''}`)}
   POOL.last=Date.now();await dbPut('cfg',{k:'poolLast',v:POOL.last});await poolRunMark({done:true,ok:okN,paused:!!POOL.stop});POOL.changed=POOL.stop?ch.length:okN?1:0;const nF=Object.values(SK).filter(o=>o.final).length,nW=Object.keys(SK).length-nF;
-  POOL.msg=POOL.stop?`Durduruldu — ${okN} dosya işlendi; kalanlar bir sonraki "Çalıştır"da kaldığı yerden devam eder.`:(p1.length||again.length)?`Son çalıştırmada ${okN} dosya işlendi (${K} motor, ${Math.round((Date.now()-t0)/1000)} sn${POOL.nY?`, ${POOL.nY} dosya ön işleyicinin hazır verisinden`:''})${nF?` · ${nF} dosya iki denemede de okunamadı`:''}${nW?` · ${nW} dosya bekliyor`:''}.`:'Son taramada değişiklik yok.';if(POOL.defer)POOL.msg+=` · ${POOL.defer} dosya Ön İşleyici ortaklarınca hazırlanıyor — hazır oldukça alınacak.`}
+  POOL.msg=POOL.stop?`Durduruldu — ${okN} dosya işlendi; kalanlar bir sonraki "Çalıştır"da kaldığı yerden devam eder.`:(p1.length||again.length)?`Son çalıştırmada ${okN} dosya işlendi (${K} motor, ${Math.round((Date.now()-t0)/1000)} sn${POOL.nY?`, ${POOL.nY} dosya ön işleyicinin hazır verisinden`:''})${nF?` · ${nF} dosya okunamadı`:''}${nW?` · ${nW} dosya bekliyor`:''}.`:'Son taramada değişiklik yok.';if(POOL.defer)POOL.msg+=` · ${POOL.defer} dosya Ön İşleyici ortaklarınca hazırlanıyor — hazır oldukça alınacak.`}
  catch(x){POOL.msg='Tarama hatası: '+x.message;console.error(x)}finally{clearInterval(tick);if(fast)BOOST=false;else THR--;POOL.scanning=false;POOL.prog=null;bgBar()}};
 // --- kart ---
 poolCardHTML=function(){const fq={0:'♾ Sürekli (bitince yeniden)',1:'Saatlik',6:'6 saatte bir',24:'Günlük',168:'Haftalık'};const SK=POOL.skip||{},nF=Object.values(SK).filter(o=>o.final).length,nS=Object.keys(SK).length;const pr=POOL.prog;
@@ -4262,12 +4298,12 @@ poolCardHTML=function(){const fq={0:'♾ Sürekli (bitince yeniden)',1:'Saatlik'
  ${POOL.name?(POOL.scanning?`<button class="btn s r" data-pool="stop">⏸ Durdur</button>`:`<button class="btn s" data-pool="scan" title="Havuzu şimdi, tam hızda ve eş zamanlı motorlarla işle">▶ Çalıştır</button>`)+`<label class="sm" title="Aynı anda kaç PDF okunacağı (işlemci çekirdeği: ${HC})">Motor <select data-pool="k"><option value="0"${!(+LS.get('poolK'))?' selected':''}>Vitese göre (${window.VZ?VZ().pool:Math.max(1,Math.min(8,HC-1))})</option>${Array.from({length:Math.min(window.VZ?VZ().poolMax:16,Math.max(HC,4))},(_,i)=>i+1).map(i=>`<option value="${i}"${+LS.get('poolK')===i?' selected':''}>${i}</option>`).join('')}</select></label><select data-pool="fq" title="Otomatik tarama sıklığı">${Object.entries(fq).map(([k,l])=>`<option value="${k}"${+k===POOL.freq?' selected':''}>${l}</option>`).join('')}</select>`:''}
  ${nS?`<button class="btn s g" data-pool="sk" title="Atlanan / takılan dosyalar">⚠ Takılan ${nS}${nF?` (${nF} okunamadı)`:''}</button>`:''}</div>
  ${pr&&pr.n?`<div style="margin-top:6px"><div class="sm"><b>${pr.ph===2?'2. tur — takılan / ağır dosyalar yeniden deneniyor':'1. tur'}</b> · ${pr.i}/${pr.n} · ${POOL.k} motor eş zamanlı</div><div style="height:6px;background:#e2e8f0;border-radius:3px;margin:3px 0"><div style="height:6px;width:${Math.round(100*pr.i/pr.n)}%;background:var(--pri);border-radius:3px"></div></div>${cur}</div>`:pr&&pr.msg?`<div class="sm" style="margin-top:6px">⏳ ${esc(pr.msg)}</div>`:''}
- <div class="sm muted" style="margin-top:4px">${esc(POOL.msg||'')} ▶ Çalıştır: tam hızda, işlemci sayısına göre birden fazla motorla eş zamanlı okur. Uzun süren (takılan) dosya atlanır, kalanlarla devam edilir; tüm dosyalar bitince takılanlar daha uzun süre tanınarak yeniden denenir. Her dosya işlendikçe kaydedilir — kapatılıp açılırsa kaldığı yerden sürer. Otomatik (zamanlanmış) taramalar işlemciyi yormamak için daha az motorla ve yavaş çalışır.</div>`};
+ <div class="sm muted" style="margin-top:4px">${esc(POOL.msg||'')} ▶ Çalıştır: tam hızda, işlemci sayısına göre birden fazla motorla eş zamanlı okur. Uzun süren (takılan) dosya atlanır, kalanlarla devam edilir; süresi yetmeyen dosyaya her yeni denemede bir önceki sürenin 2 katı verilir (en çok 60 dk). Her dosya işlendikçe kaydedilir — kapatılıp açılırsa kaldığı yerden sürer. Otomatik (zamanlanmış) taramalar işlemciyi yormamak için daha az motorla ve yavaş çalışır.</div>`};
 {const _wp=wirePool;wirePool=function(box){_wp(box);if(!box)return;const q=k=>box.querySelector(`[data-pool="${k}"]`);const st=q('stop');if(st)st.onclick=()=>{POOL.stop=true;st.disabled=true;st.textContent='⏸ durduruluyor…'};
  const k=q('k');if(k)k.onchange=()=>{LS.set('poolK',k.value);bgBar()};const sk=q('sk');if(sk)sk.onclick=poolSkipView}}
 async function poolSkipView(){await poolSkipLoad();const SK=POOL.skip,E=Object.entries(SK).sort((a,b)=>(b[1].at||0)-(a[1].at||0));
- $('#mt2').textContent=`Takılan / atlanan dosyalar (${E.length})`;$('#mb2').innerHTML=`<div class="sm muted" style="margin-bottom:6px">1. turda süre aşımı ya da okuma hatası olan dosyalar 2. turda daha uzun süreyle yeniden denenir. İki denemede de okunamayanlar ("okunamadı") otomatik taramalarda tekrar denenmez; dosya değişirse ya da aşağıdan "Yeniden dene" denirse yeniden işlenir.</div>
- <div class="scr" style="max-height:55vh"><table class="t"><tr><th>Dosya</th><th>Boyut</th><th>Neden</th><th>Deneme</th><th>Durum</th></tr>${E.map(([p,o])=>`<tr><td class="sm">${esc(p)}</td><td class="sm">${(+String(o.s).split('|')[0]/1048576).toFixed(1)} MB</td><td class="sm">${esc(o.why||'')}</td><td>${o.tries||1}</td><td>${o.final?'<span class="bdg ex">okunamadı</span>':'<span class="bdg au">bekliyor</span>'}</td></tr>`).join('')}</table></div>
+ $('#mt2').textContent=`Takılan / atlanan dosyalar (${E.length})`;$('#mb2').innerHTML=`<div class="sm muted" style="margin-bottom:6px">Süresi yetmeyen dosyaya her yeni denemede bir önceki sürenin 2 katı verilir (en çok 60 dk). 60 dk'da da bitmeyenler ve başka nedenle iki kez okunamayanlar ("okunamadı") otomatik taramalarda tekrar denenmez; dosya değişirse ya da aşağıdan "Yeniden dene" denirse yeniden işlenir.</div>
+ <div class="scr" style="max-height:55vh"><table class="t"><tr><th>Dosya</th><th>Boyut</th><th>Neden</th><th>Deneme</th><th>Durum</th></tr>${E.map(([p,o])=>`<tr><td class="sm">${esc(p)}</td><td class="sm">${(+String(o.s).split('|')[0]/1048576).toFixed(1)} MB</td><td class="sm">${esc(o.why||'')}</td><td>${o.tries||1}</td><td>${o.final?'<span class="bdg ex">okunamadı</span>':`<span class="bdg au">bekliyor</span>${YBSURE.sonraki(p,o.s)?' sonraki süre '+YBSURE.sonraki(p,o.s):''}`}</td></tr>`).join('')}</table></div>
  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn g" id="skclr">Listeyi temizle</button><button class="btn" id="skre">🔁 Hepsini yeniden dene</button><button class="btn g" onclick="closeOv2()">Kapat</button></div>`;window._ov2close=null;$('#ov2').classList.add('on');
  $('#skre').onclick=()=>{closeOv2();poolScan(true,{retry:true})};$('#skclr').onclick=async()=>{if(!await askYN('Takılan dosya listesi temizlensin mi? (Dosyalar bir sonraki çalıştırmada yeniden denenir.)'))return;POOL.skip={};await dbPut('cfg',{k:'poolSkip',v:{}});closeOv2();bgBar()}}
 (async()=>{for(let i=0;i<160&&(LOCKED||!idb);i++)await sleep(500);await poolSkipLoad();bgBar()})();
@@ -4743,7 +4779,7 @@ async function kbRender(c){const pOk=POOL.h?await ortPerm(POOL.h,'read',false):f
 setInterval(()=>{if($('#kbc_ice')||$('#kbc_yed'))kbUi()},30000);
 
 // ===================== 🛡 BEKÇİ: A'dan Z'ye takılmama stratejisi =====================
-// 1) Her dosya süre sınırlı okunur (havuzda çok motorlu), süresi dolan atlanır; sonda uzun süreyle yeniden denenir
+// 1) Her dosya süre sınırlı okunur (havuzda çok motorlu), süresi dolan atlanır; her yeni denemede önceki sürenin 2 katı verilir (r109)
 // 2) Okunan PDF "uçuşta" diye anında kaydedilir: tarayıcı o dosyada çöker / donar / kapanırsa açılışta ceza alır,
 //    2 cezada karantinaya girer → aynı dosya bir daha kilitleyemez (Veri İşlemleri › İçe Aktar'dan serbest bırakılabilir)
 // 3) Dosya işleme / havuz taraması 6 dk hiç ilerlemezse tüm PDF motorları öldürülüp yeniden kurulur;
@@ -4759,16 +4795,19 @@ try{WD.log=JSON.parse(localStorage.getItem('ybo_wdlog')||'[]')}catch(e){}
   setTimeout(()=>wdLog(`önceki oturum ${inf.length} dosyayı okurken kapandı/kilitlendi: ${inf.map(k=>k.split('|')[0]).slice(0,3).join(', ')}${inf.some(k=>S[k]>=2)?' — karantinaya alındı':' — ceza verildi'}`),3000)}}
 const infSync=()=>{try{localStorage.setItem('ybo_inf',JSON.stringify([...WD.inf]))}catch(e){}};
 {const _rr=window._rawReadPdf;window._rawReadPdf=function(f){const k=f.name+'|'+f.size;if((strk()[k]||0)>=2)return Promise.reject(new Error('karantinada — önceki denemelerde tarayıcıyı kilitledi'));
-  WD.inf.add(k);infSync();return _rr(f).finally(()=>{WD.inf.delete(k);infSync();WD.last=Date.now()})}}
-{const _rq=readPdf;readPdf=function(f){if(f&&f.name&&(strk()[f.name+'|'+f.size]||0)>=2){PREREAD.delete(f);return Promise.reject(new Error('karantinada — önceki denemelerde tarayıcıyı kilitledi (Veri İşlemleri › İçe Aktar › Bekçi\'den serbest bırakılabilir)'))}return _rq(f)}}
+  // r109: elle içe aktarmada da önceki seferde süresi yetmemiş dosyaya 2 kat süre (bekçi o süre dolmadan karışmaz)
+  const sid=YBSURE.basla(f,YBSURE.sure(f,0));WD.inf.add(k);infSync();return _rr(f).then(r=>{if(!PDFABORT.has(f))YBSURE.bitti(f);return r}).finally(()=>{YBSURE.son(sid);WD.inf.delete(k);infSync();WD.last=Date.now()})}}
+{const _rq=readPdf;readPdf=function(f){if(f&&f.name&&(strk()[f.name+'|'+f.size]||0)>=2){PREREAD.delete(f);return Promise.reject(new Error('karantinada — önceki denemelerde tarayıcıyı kilitledi (Veri İşlemleri › İçe Aktar › Bekçi\'den serbest bırakılabilir)'))}if(!f||!f.name||PREREAD.has(f))return _rq(f);const sid=YBSURE.basla(f,YBSURE.sure(f,0));return _rq(f).then(r=>{YBSURE.bitti(f);return r}).finally(()=>YBSURE.son(sid))}}
+// r109: bekçi 12 dk ilerleme yok deyip sayfayı yenileyecekse okunan dosyanın süresi kaydedilir → sonraki seferde 2 katı verilir, ceza almaz
+function wdSureYaz(){for(const a of YBSURE.aktif()){const g=Date.now()-a.t0;if(g<10*60e3||YBSURE.tukendi(a.k))continue;YBSURE.doldu(a.k,g);WD.inf.delete(a.k.split('|').slice(0,-1).join('|'))}infSync()}
 function wdKillAll(){for(const [f,tk] of PDFTASKS){PDFABORT.add(f);try{tk.destroy()}catch(e){}pdfWKill(f)}setTimeout(()=>PDFABORT.clear(),120000)}
 async function wdReload(why){const now=Date.now();let r=[];try{r=JSON.parse(localStorage.getItem('ybo_wdrl')||'[]')}catch(e){}r=r.filter(t=>now-t<30*60e3);if(r.length>=4){wdLog('çok sık yenileme gerekti — otomatik yenileme bekletiliyor ('+why+')');return}
  r.push(now);localStorage.setItem('ybo_wdrl',JSON.stringify(r));wdLog('sayfa tazeleniyor: '+why);try{await saveAll(true)}catch(e){}
  sessionStorage.setItem('ybo_wdtok',String(now+3*60e3));sessionStorage.setItem('ybo_wdres',POOL.scanning?'pool':'job');setTimeout(()=>location.reload(),800)}
 // pst (işlem günlüğü) değişimi de ilerleme sayılır
-let _pstTxt='';setInterval(()=>{const busy=BUSY||(window.POOL&&POOL.scanning)||(typeof JOBRUN!=='undefined'&&JOBRUN);const p=$('#pst');const t=p?p.textContent:'';if(t!==_pstTxt){_pstTxt=t;WD.last=Date.now()}
+let _pstTxt='';setInterval(()=>{const busy=BUSY||(window.POOL&&POOL.scanning)||(typeof JOBRUN!=='undefined'&&JOBRUN);const p=$('#pst');const t=p?p.textContent:'';if(t!==_pstTxt){_pstTxt=t;WD.last=Date.now()}if(YBSURE.suruyor())WD.last=Date.now(); // r109: tanınan süre dolmadan takılma sayılmaz
  if(!busy){WD.last=Date.now();WD.k1=0}else{const idle=Date.now()-WD.last;
-  if(idle>12*60e3&&WD.k1){WD.k1=0;WD.last=Date.now();if(POOL.scanning||IMPJOB)wdReload('12 dk ilerleme yok');else wdLog('12 dk ilerleme yok — elle seçilen dosyalar kaldığı yerden sürdürülemez, işlem bekliyor')}
+  if(idle>12*60e3&&WD.k1){WD.k1=0;WD.last=Date.now();if(POOL.scanning||IMPJOB){wdSureYaz();wdReload('12 dk ilerleme yok')}else wdLog('12 dk ilerleme yok — elle seçilen dosyalar kaldığı yerden sürdürülemez, işlem bekliyor')}
   else if(idle>6*60e3&&!WD.k1){WD.k1=Date.now();wdKillAll();wdLog('6 dk ilerleme yok — PDF motorları yeniden başlatıldı')}}
  const m=performance.memory;if(m&&m.usedJSHeapSize>0.8*m.jsHeapSizeLimit){WD.memc++;if(WD.memc===4){PREREAD.clear();wdLog('bellek yüksek — ön okuma önbelleği boşaltıldı')}if(WD.memc>=12&&busy&&(POOL.scanning||IMPJOB)){WD.memc=0;wdReload('bellek uzun süre yüksek')}}else WD.memc=0},15000);
 // bekçi yenilemesinden sonra: kilit ekranını bu seferlik atla, işi sürdür
