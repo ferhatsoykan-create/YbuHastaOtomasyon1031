@@ -9825,11 +9825,11 @@ setInterval(()=>{try{if(typeof LOCKED!=='undefined'&&LOCKED)return;if(SV.busy||!
 async function* parcalar(bas='"v":3,"acil":1'){for(const k of [...pend.keys()])try{saveClin(k,true)}catch(e){}
  yield '{"app":"YBOTO",'+bas+',"at":'+JSON.stringify(new Date().toISOString());
  for(const s of ['pat','clin','cfg']){yield ',"'+s+'":[';let first=true;const keys=await rq(os(s).getAllKeys());
-  for(let i=0;i<keys.length;i++){const x=await rq(os(s).get(keys[i]));if(!x)continue;if(s==='cfg'&&(SVX.has(x.k)||hasHandle(x.v)))continue;let t;try{t=JSON.stringify(x)}catch(e){continue}yield (first?'':',')+t;first=false;if(i%50===49)await zz(0)}
+  for(let i=0;i<keys.length;i++){const x=await rq(os(s).get(keys[i]));if(!x)continue;if(s==='cfg'&&(SVX.has(x.k)||hasHandle(x.v)))continue;let t;try{t=JSON.stringify(x)}catch(e){continue}yield (first?'':',')+t;first=false;if(i%50===49)await new Promise(r=>nsSleep(0,r))}
   yield ']'}
  yield ',"files":[';{let first=true;const keys=await rq(os('files').getAllKeys());for(const k of keys){try{const f=await rq(os('files').get(k));if(!f||!f.blob)continue;
    const d=await new Promise((r,j)=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>j(fr.error);fr.readAsDataURL(f.blob)});
-   yield (first?'':',')+JSON.stringify({id:f.id,prot:f.prot,name:f.name,type:f.type,data:d});first=false}catch(e){}await zz(0)}}
+   yield (first?'':',')+JSON.stringify({id:f.id,prot:f.prot,name:f.name,type:f.type,data:d});first=false}catch(e){}await new Promise(r=>nsSleep(0,r))}}
  yield ']}'}
 window.HK_PARCALAR=parcalar; // r113 otomatik yedek de kullanır
 deskSave=async function(why,manual){if(DESK.busy||!META.size)return;if(!manual&&Date.now()-DESK.last<10*60e3)return;DESK.busy=true;try{deskUi()}catch(e){}
@@ -10550,23 +10550,32 @@ window.GUC={durum,metin,M,n:k};if(k!==STUDIES.length)console.warn('r111: güç a
 /* =====================================================================
    SÜRÜM 16 · r113 — HER 50 HASTADA OTOMATİK JSON YEDEĞİ (kişinin 27.12.2026 isteği)
    • Arşivdeki hasta sayısı son yedekten bu yana 50 artınca tam yedek (JSON) kendiliğinden indirilir.
+   • r114 (29.12.2026): günde en az bir yedek iner. Chrome, sayfaya dokunulmadan yapılan İKİNCİ indirmeyi izin sorusuna takar ve
+     kod bunu göremez; r113 inmeyen yedeği "indi" diye kaydediyordu. Artık ikinci indirme sayfaya ilk tıklamayı bekler
+     (tıklama hakkı yeniler) ya da kullanıcı kartta "izin verdim" derse beklemez. s≠2 olan eski kayıtlara güvenilmez.
    • Son yedeğin kaydı bulunamazsa hemen bir yedek indirilir ve kayıt o andan başlar.
    • Kayıt {at,n,ad,tur}: localStorage 'hk_otoYedek' + cfg 'otoYedek' (biri silinse diğerinden okunur; r103 hafızası diske de taşır).
    • Elle alınan tam yedek de kayda geçer. Yedek akışla yazılır, "Yedekten geri yükle" ile açılır.
    ===================================================================== */
 (function(){try{
-const ADIM=50,LK='hk_otoYedek',CK='otoYedek',TUR=15e3,HATA_ARA=10*60e3,DUSUS=10*60e3,ARS_SINIR=30*60e3;
-const O=window.HK_OTOYEDEK={kayit:null,hazir:false,busy:false,hata:'',adim:ADIM};
-const zz=ms=>new Promise(r=>setTimeout(r,ms));
+const ADIM=50,LK='hk_otoYedek',CK='otoYedek',TUR=15e3,HATA_ARA=10*60e3,DUSUS=10*60e3,ARS_SINIR=10*60e3;
+const O=window.HK_OTOYEDEK={kayit:null,hazir:false,busy:false,bekle:'',hata:'',adim:ADIM};
+const zz=ms=>new Promise(r=>nsSleep(ms,r)); // arka plan sekmesinde yavaşlamaz
+/* ---- Chrome'un art arda indirme sınırı: son dokunuştan sonra bir indirme serbest ---- */
+const ss={get:k=>{try{return +sessionStorage.getItem(k)||0}catch(e){return 0}},set:k=>{try{sessionStorage.setItem(k,String(Date.now()))}catch(e){}}};
+const izinli=()=>{try{return localStorage.getItem('ybx_otoizin')==='1'}catch(e){return false}}; // tarayıcıya özgü: ybx_ taşınmaz
+const serbest=()=>izinli()||!ss.get('hk_dlT')||ss.get('hk_dokunT')>ss.get('hk_dlT');
+{const _c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.hasAttribute('download'))ss.set('hk_dlT');return _c.apply(this,arguments)}}
+['pointerdown','keydown'].forEach(t=>addEventListener(t,e=>{if(!e.isTrusted)return;const b=O.bekle==='dokun';if(b||!serbest())ss.set('hk_dokunT');if(b)setTimeout(()=>bak().catch(()=>{}),300)},true));
 const lg=m=>{try{wdLog(m)}catch(e){}};
-const gecerli=r=>r&&+r.at>0&&Number.isFinite(+r.n)?r:null;
+const gecerli=r=>r&&r.s===2&&+r.at>0&&Number.isFinite(+r.n)?r:null;
 try{SVX.add(CK)}catch(e){} // yedeğin içine girmez: eski bir yedek geri yüklenince kayıt geriye gitmesin
 async function oku(){let a=null,b=null;try{a=gecerli(JSON.parse(localStorage.getItem(LK)||'null'))}catch(e){}
  try{const r=await dbGet('cfg',CK);b=gecerli(r&&r.v)}catch(e){}
  return O.kayit=a&&b?(b.at>a.at?b:a):a||b}
-async function yaz(r){O.kayit=r;try{localStorage.setItem(LK,JSON.stringify(r))}catch(e){}try{await dbPut('cfg',{k:CK,v:r})}catch(e){}ciz()}
+async function yaz(r){r.s=2;O.kayit=r;try{localStorage.setItem(LK,JSON.stringify(r))}catch(e){}try{await dbPut('cfg',{k:CK,v:r})}catch(e){}ciz()}
 const ad=n=>{const d=new Date(),z=x=>String(x).padStart(2,'0');return `yb_otomasyon_yedek_OTO_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}_${n}hasta.json`};
-const indir=(b,nm)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nm;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10*60e3)};
+const indir=(b,nm)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nm;document.body.appendChild(a);a.click();a.remove();if(O.url)URL.revokeObjectURL(O.url);O.url=a.href}; // izin sorusu geç yanıtlanabilir: adres sonraki yedeğe kadar açık kalır
 async function yedekle(neden){const n=META.size,nm=ad(n);O.busy=true;ciz();
  try{const B=[];let buf=[],bl=0;for await(const c of window.HK_PARCALAR('"v":4,"oto":1')){buf.push(c);bl+=c.length;if(bl>4e6){B.push(new Blob(buf));buf=[];bl=0}}if(buf.length)B.push(new Blob(buf));
   indir(new Blob(B,{type:'application/json'}),nm);O.hata='';await yaz({at:Date.now(),n,ad:nm,tur:'oto'});
@@ -10574,26 +10583,32 @@ async function yedekle(neden){const n=META.size,nm=ad(n);O.busy=true;ciz();
  catch(e){O.hata=String(e&&e.message||e);O.hataAt=Date.now();lg('otomatik yedek alınamadı: '+O.hata+' — 10 dk sonra yeniden denenecek')}
  finally{O.busy=false;ciz()}}
 let arsT=0,dusT=0;
+const gun=t=>new Date(t).toLocaleDateString('tr-TR');
+function neden(r,n){if(!n)return'';if(!r)return'önceki yedek kaydı yok';if(n>=r.n+ADIM)return`son yedekten bu yana +${n-r.n} hasta`;return gun(r.at)!==gun(Date.now())?'günlük yedek':''}
 async function bak(){if(O.busy||!META.size&&!O.kayit)return;if(O.hataAt&&Date.now()-O.hataAt<HATA_ARA)return;
- // arşiv kayıt klasöründen geri yüklenirken bekle (yarım yedek inmesin)
- if(ARS.run||ARS.bgRun){arsT=arsT||Date.now();if(Date.now()-arsT<ARS_SINIR)return}else arsT=0;
- const is=async()=>{const r=await oku(),n=META.size;
-  if(!r){if(n)await yedekle('önceki yedek kaydı yok');return}
-  if(n>=r.n+ADIM){dusT=0;return yedekle(`son yedekten bu yana +${n-r.n} hasta`)}
+ const is=async()=>{if(O.busy)return;const r=await oku(),n=META.size,ne=neden(r,n);
   // hasta silinmişse sayım yeni sayıdan sürer; yoksa yedek eski sayı aşılana dek hiç inmezdi
-  if(n<r.n){dusT=dusT||Date.now();if(Date.now()-dusT>DUSUS){dusT=0;await yaz(Object.assign({},r,{n}))}}else dusT=0};
+  if(r&&n<r.n){dusT=dusT||Date.now();if(Date.now()-dusT>DUSUS){dusT=0;await yaz(Object.assign({},r,{n}))}}else dusT=0;
+  if(!ne){arsT=0;return bekle('')}
+  // arşiv kayıt klasöründen geri yüklenirken bekle (yarım yedek inmesin), ama en çok 10 dk
+  if(ARS.run||ARS.bgRun){arsT=arsT||Date.now();if(Date.now()-arsT<ARS_SINIR)return bekle('arsiv')}
+  if(!serbest())return bekle('dokun');
+  arsT=0;bekle('');return yedekle(ne)};
  // aynı anda açık iki HERKÜL sekmesi aynı yedeği iki kez indirmesin
  if(navigator.locks)await navigator.locks.request('hk-oto-yedek',{ifAvailable:true},l=>l?is():null);else await is()}
+function bekle(d){if(O.bekle===d)return;O.bekle=d;ciz();let e=document.getElementById('otoybek');if(d!=='dokun'){if(e)e.remove();return}
+ if(!e){e=document.createElement('div');e.id='otoybek';e.style.cssText='position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:3900;background:#0e7490;color:#fff;border-radius:10px;padding:9px 16px;font-size:14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.3);cursor:pointer';e.textContent='💾 Yedek inmeyi bekliyor: sayfada herhangi bir yere bir kez tıklayın';document.body.append(e)}}
 O.bak=bak;
 // elle alınan tam yedek de "son yedek" sayılır
 {const _b=window.backup;window.backup=async function(){const r=await _b.apply(this,arguments);try{if(META.size)await yaz({at:Date.now(),n:META.size,ad:'',tur:'elle'})}catch(e){}return r}}
 function metin(){const r=O.kayit;if(O.busy)return'⏳ Yedek hazırlanıyor…';
- return(r?`Son yedek: <b>${new Date(r.at).toLocaleString('tr-TR')}</b>${r.tur==='elle'?' (elle)':''} · sonraki otomatik yedek <b>${r.n+ADIM}</b> hastada (şu an ${META.size})`:'Henüz yedek kaydı yok; arşivde hasta olunca ilk yedek kendiliğinden iner.')+(O.hata?`<div style="color:#b42318">⚠ Son deneme başarısız: ${esc(O.hata)}</div>`:'')}
+ return(r?`Son yedek: <b>${new Date(r.at).toLocaleString('tr-TR')}</b>${r.tur==='elle'?' (elle)':''} · sonraki otomatik yedek <b>${r.n+ADIM}</b> hastada (şu an ${META.size}) ya da yarın, hangisi önceyse`:'Henüz yedek kaydı yok; arşivde hasta olunca ilk yedek kendiliğinden iner.')+(O.bekle==='dokun'?'<div style="color:#b45309">⏳ Yedek zamanı geldi; sayfaya ilk tıklamanızda inecek.</div>':O.bekle==='arsiv'?'<div style="color:#b45309">⏳ Arşiv kayıt klasöründen yükleniyor; yedek ardından inecek.</div>':'')+(O.hata?`<div style="color:#b42318">⚠ Son deneme başarısız: ${esc(O.hata)}</div>`:'')}
 function ciz(){const e=document.getElementById('otoyst');if(e)e.innerHTML=metin()}
 {const _ry=renderYedek;window.renderYedek=renderYedek=function(){_ry.apply(this,arguments);const v=$('#v_yedek');if(!v||$('#otoyc'))return;const d=document.createElement('div');d.className='card';d.id='otoyc';d.style.marginBottom='14px';
- d.innerHTML=`<h3>💾 Her ${ADIM} hastada otomatik yedek</h3><div id="otoyst"></div><div class="sm muted" style="margin-top:6px">Tam yedek tarayıcının indirme klasörüne iner. Chrome “birden fazla dosya indirme” izni sorarsa <b>İzin ver</b> deyin; izin verilmezse sonraki yedekler inmez.</div>`;
+ d.innerHTML=`<h3>💾 Günlük ve her ${ADIM} hastada otomatik yedek</h3><div id="otoyst"></div><div style="margin-top:8px"><button class="btn s" id="otoysim">⬇ Şimdi indir</button></div><label class="sm" style="display:block;margin-top:8px"><input type="checkbox" id="otoyizin" ${izinli()?'checked':''}> Chrome’da bu siteye otomatik indirme izni verdim; yedekler tıklama beklemeden insin</label><div class="sm muted" style="margin-top:4px">Yedek tarayıcının indirme klasörüne iner. İzin için: adres çubuğunun solundaki simge › Site ayarları › Otomatik indirmeler › İzin ver. İzin vermeden kutuyu işaretlerseniz bazı yedekler inmeyebilir.</div>`;
+ d.querySelector('#otoysim').onclick=()=>{if(!O.busy&&META.size)yedekle('elle')};d.querySelector('#otoyizin').onchange=e=>{try{localStorage.setItem('ybx_otoizin',e.target.checked?'1':'0')}catch(x){}};
  v.prepend(d);ciz()}}
-try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds(),k=O.kayit;r.push(`Otomatik yedek (r113): ${k?`son ${new Date(k.at).toLocaleString('tr-TR')} · ${k.n} hasta`:'kayıt yok'}${O.hata?' · hata: '+O.hata:''}`);return r}}catch(e){}
+try{const _ds=DGSTATE;DGSTATE=async()=>{const r=await _ds(),k=O.kayit;r.push(`Otomatik yedek (r113): ${k?`son ${new Date(k.at).toLocaleString('tr-TR')} · ${k.n} hasta`:'kayıt yok'}${O.bekle?' · bekliyor: '+O.bekle:''}${O.hata?' · hata: '+O.hata:''}`);return r}}catch(e){}
 (async()=>{while(window.DBREADY!==1||(typeof LOCKED!=='undefined'&&LOCKED)){if(window.DBREADY===-1)return;await zz(500)}
  await oku();ciz();await zz(20e3); // açılışta kayıt klasörü ve disk hafızası bağlansın
  O.hazir=true;for(;;){try{await bak()}catch(e){console.warn('r113',e)}await zz(TUR)}})();
